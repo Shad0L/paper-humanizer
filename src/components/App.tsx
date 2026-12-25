@@ -34,7 +34,7 @@ import {
 } from 'lucide-react'
 import { COPY } from '../config/copy'
 import { EXTERNAL_LINKS } from '../config/links'
-import { chosen, sections, type Section, type Block } from '../core/types'
+import { chosen, sections, type Section } from '../core/types'
 import { Modal } from './ui/dialog'
 import { compare, count } from '../core/length-guard'
 import { mask } from '../core/mask'
@@ -47,7 +47,9 @@ import {
 } from '../core/samples'
 import {
   countByFilter,
+  countNarrativeHeadings,
   getRetryableBlockIds,
+  groupOutlineBlocks,
   matchesFilter,
   type ParagraphFilter,
 } from '../core/workflow'
@@ -73,16 +75,6 @@ function readOutlineCollapsed(): boolean {
   } catch {
     return false
   }
-}
-
-function groupBlocks(blocks: Block[]) {
-  const groups: { title: string; list: Block[]; first: number }[] = []
-  blocks.forEach((b, i) => {
-    if (groups.at(-1)?.title !== b.section || b.style.heading)
-      groups.push({ title: b.section, list: [], first: i })
-    groups.at(-1)!.list.push(b)
-  })
-  return groups
 }
 
 const fmt = (v: number) => v.toLocaleString('en-US')
@@ -116,6 +108,7 @@ export function App() {
   const [mobile, show] = useState(false)
   const [outlineCollapsed, setOutlineCollapsed] = useState(readOutlineCollapsed)
   const [guideDismissed, setGuideDismissed] = useState(false)
+  const [narrativeHintDismissed, setNarrativeHintDismissed] = useState(false)
   const [filter, setFilter] = useState<ParagraphFilter>('all')
   const [outlineId, editOutline] = useState('')
   const entry = outlineId ? doc.blocks.find((b) => b.blockId === outlineId) : undefined
@@ -138,7 +131,8 @@ export function App() {
     }
   }, [])
 
-  const groups = useMemo(() => groupBlocks(doc.blocks), [doc.blocks])
+  const groups = useMemo(() => groupOutlineBlocks(doc.blocks), [doc.blocks])
+  const narrativeHeadingCount = useMemo(() => countNarrativeHeadings(doc.blocks), [doc.blocks])
   const { routes, tolerance, terms } = settings
   const frozen = status !== 'idle'
   const sampleMode = isSampleDocId(doc.id)
@@ -193,6 +187,7 @@ export function App() {
     open('')
     setFilter('all')
     setGuideDismissed(false)
+    setNarrativeHintDismissed(false)
     setHighlightedBlockId('')
     dirtyEditsRef.current.clear()
 
@@ -601,26 +596,89 @@ export function App() {
                   已选 {selected.length} / {doc.blocks.length} 段
                 </span>
               </div>
+              {narrativeHeadingCount >= 2 && !narrativeHintDismissed && (
+                <div className="outline-narrative-hint" role="note">
+                  <p>{COPY.workspace.narrativeOutlineHint}</p>
+                  <div className="outline-narrative-hint-actions">
+                    <Button
+                      type="button"
+                      size="tiny"
+                      variant="secondary"
+                      disabled={frozen}
+                      onClick={handleStructure}
+                    >
+                      <ScanLine className="size-3.5!" />
+                      {COPY.workspace.narrativeOutlineHintAction}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-6! ml-auto"
+                      title={COPY.workspace.narrativeOutlineHintDismiss}
+                      aria-label={COPY.workspace.narrativeOutlineHintDismiss}
+                      onClick={() => setNarrativeHintDismissed(true)}
+                    >
+                      <X className="size-3.5!" />
+                    </Button>
+                  </div>
+                </div>
+              )}
               <nav>
-                {groups.map(({ title, list, first }, i) => {
+                {groups.map(({ title, section: groupSection, list, first }, i) => {
                   const isOpen = expanded.includes(first)
+                  const editableIds = list
+                    .filter((b) => !b.locked && !b.style.readonlyReason)
+                    .map((b) => b.blockId)
+                  const showSectionLabel = title !== groupSection
                   return (
                     <div key={first}>
-                      <button
-                        className={'chapter ' + (i === activeGroup ? 'current' : '')}
-                        title={list[0].style.heading ? list[0].original : title}
-                        onClick={() => {
-                          expand(
-                            isOpen ? expanded.filter((f) => f !== first) : [...expanded, first],
-                          )
-                          if (!isOpen || activeGroup !== i) go(first)
-                        }}
-                      >
-                        {isOpen ? <ChevronDown /> : <ChevronRight />}
-                        <span>{title}</span>
-                        {list.every((b) => b.locked) && <LockKeyhole />}
+                      <div className={'chapter ' + (i === activeGroup ? 'current' : '')}>
+                        <button
+                          type="button"
+                          className="chapter-toggle"
+                          title={list[0].style.heading ? list[0].original : title}
+                          onClick={() => {
+                            expand(
+                              isOpen ? expanded.filter((f) => f !== first) : [...expanded, first],
+                            )
+                            if (!isOpen || activeGroup !== i) go(first)
+                          }}
+                        >
+                          {isOpen ? <ChevronDown /> : <ChevronRight />}
+                          <span className="truncate">{title}</span>
+                        </button>
+                        {editableIds.length > 0 ? (
+                          <label
+                            className={'chapter-classify ' + (showSectionLabel ? 'labeled' : '')}
+                            title={COPY.workspace.chapterBatchClassifyTitle}
+                          >
+                            {showSectionLabel && <span>{groupSection}</span>}
+                            <ChevronDown className="size-3!" />
+                            <select
+                              aria-label={`${COPY.workspace.chapterBatchClassifyAriaPrefix}${title}`}
+                              disabled={frozen}
+                              value={groupSection}
+                              onChange={(e) => {
+                                const nextSection = e.target.value as Section
+                                modify(editableIds, { section: nextSection })
+                                notify(
+                                  `${COPY.workspace.chapterBatchClassifyUpdatedPrefix}「${title}」${COPY.workspace.chapterBatchClassifyUpdatedMiddle} ${editableIds.length} ${COPY.workspace.chapterBatchClassifyUpdatedSuffix}「${nextSection}」`,
+                                )
+                              }}
+                            >
+                              {sections.map((s) => (
+                                <option key={s} value={s}>
+                                  {s}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ) : (
+                          list.every((b) => b.locked) && <LockKeyhole />
+                        )}
                         <small>{list.length}</small>
-                      </button>
+                      </div>
                       {isOpen && (
                         <div className="children">
                           {list.map((b, j) => (

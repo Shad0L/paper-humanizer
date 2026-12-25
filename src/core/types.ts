@@ -18,7 +18,14 @@ export interface Version {
 export interface Block {
   blockId: string
   original: string
-  style: { name?: string; heading?: number; page?: number; readonlyReason?: string; prefix?: string }
+  style: {
+    name?: string
+    heading?: number
+    headingTitle?: string
+    page?: number
+    readonlyReason?: string
+    prefix?: string
+  }
   section: Section
   locked: boolean
   selected: boolean

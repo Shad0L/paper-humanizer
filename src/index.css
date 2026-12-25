@@ -536,6 +536,24 @@ aside {
   color: var(--color-ink-secondary);
   font-size: 13px;
 }
+.outline-narrative-hint {
+  margin: 0 13px 10px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--banner-border);
+  background: var(--banner-bg);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-ink-secondary);
+}
+.outline-narrative-hint p {
+  margin: 0 0 7px;
+}
+.outline-narrative-hint-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 nav {
   padding: 0 13px 15px;
   overflow: auto;
@@ -544,12 +562,53 @@ nav {
 .chapter {
   width: 100%;
   border-radius: 8px;
-  gap: 10px;
-  padding: 0 13px;
+  gap: 6px;
+  padding: 0 8px 0 10px;
   height: 43px;
   font-weight: 530;
   margin-bottom: 3px;
   color: var(--color-ink-secondary);
+}
+.chapter-toggle {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  background: transparent;
+}
+.chapter-classify {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-muted);
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.chapter-classify.labeled {
+  background: var(--bg-surface-2);
+  border-color: var(--color-line);
+  padding: 0 6px;
+}
+.chapter-classify:hover {
+  border-color: var(--color-line-strong);
+  color: var(--color-primary);
+  background: var(--bg-surface);
+}
+.chapter-classify select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
 }
 .chapter svg {
   width: 15px;
@@ -569,11 +628,12 @@ nav {
   background: var(--bg-hover);
 }
 .chapter small {
-  margin-left: auto;
+  margin-left: 2px;
   color: var(--color-muted-soft);
   font-size: 12px;
   font-weight: 500;
   min-width: 20px;
+  text-align: center;
   background: var(--bg-hover);
   border-radius: 6px;
   line-height: 21px;

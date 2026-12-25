@@ -107,6 +107,15 @@ export const COPY = {
     unselectedModel: '未选择模型',
     nextCompareButton: '下一步：全篇对比',
     nextCompareNoRewriteHint: '当前尚无已改写段落，可先预览原文并随时返回改写。',
+    chapterBatchClassifyTitle: '一键批量修改该章下所有非锁定段落的分类',
+    chapterBatchClassifyAriaPrefix: '批量修改章节分类：',
+    chapterBatchClassifyUpdatedPrefix: '已将',
+    chapterBatchClassifyUpdatedMiddle: '下',
+    chapterBatchClassifyUpdatedSuffix: '段非锁定段落批量修改为',
+    narrativeOutlineHint:
+      '检测到多个非标准章节标题，已按原标题分组；可点击章节右侧批量改分类，或点击「智能识别」由模型进行语义归类。',
+    narrativeOutlineHintAction: '智能识别',
+    narrativeOutlineHintDismiss: '关闭章节分类提示',
   },
   theme: {
     buttonTitle: '切换外观主题',

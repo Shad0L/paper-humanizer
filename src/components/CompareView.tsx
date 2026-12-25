@@ -350,7 +350,7 @@ export function CompareView({
           <article className="compare-clean-paper" data-compare-mode="clean">
             {groups.map((group) => (
               <section key={group.firstIndex} className="compare-section-group">
-                <h2 className="compare-section-title">{group.section}</h2>
+                <h2 className="compare-section-title">{group.title}</h2>
                 {group.items.map((item) => (
                   <div
                     key={item.block.blockId}
@@ -399,7 +399,7 @@ export function CompareView({
             {groups.map((group) => (
               <section key={group.firstIndex} className="compare-section-group">
                 <h2 className="compare-section-title">
-                  <span>{group.section}</span>
+                  <span>{group.title}</span>
                   <small className="font-normal text-muted">({group.items.length} 段)</small>
                 </h2>
                 {group.items.map((item) => {

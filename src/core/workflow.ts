@@ -1,7 +1,78 @@
-import { chosen, type Block, type RewriteTask } from './types'
+import { chosen, type Block, type RewriteTask, type Section } from './types'
 import { measure } from './length-guard'
 
 export type ParagraphFilter = 'all' | 'pending' | 'rewritten' | 'overlimit' | 'locked'
+
+export interface OutlineGroup {
+  title: string
+  section: Section
+  headingTitle?: string
+  list: Block[]
+  first: number
+}
+
+export function countNarrativeHeadings(blocks: readonly Block[]): number {
+  const seen = new Set<string>()
+  for (const b of blocks) {
+    if (b.style.heading && b.section === '其他' && b.style.headingTitle) {
+      seen.add(b.style.headingTitle)
+    }
+  }
+  return seen.size
+}
+
+export function groupOutlineBlocks(blocks: readonly Block[]): OutlineGroup[] {
+  const rawGroups: { list: Block[]; first: number; headingTitle?: string; baseSection: Section }[] = []
+
+  blocks.forEach((b, i) => {
+    const prev = rawGroups.at(-1)
+    const headingTitle = b.style.headingTitle
+    const keepFrontMatterTogether = Boolean(
+      prev &&
+        prev.baseSection === '其他' &&
+        b.section === '其他' &&
+        !prev.headingTitle &&
+        !headingTitle &&
+        prev.list.every((x) => x.locked),
+    )
+    const startsNew =
+      !prev ||
+      (headingTitle || prev.headingTitle
+        ? headingTitle !== prev.headingTitle
+        : prev.baseSection !== b.section || (Boolean(b.style.heading) && !keepFrontMatterTogether))
+
+    if (startsNew) {
+      rawGroups.push({
+        list: [b],
+        first: i,
+        headingTitle,
+        baseSection: b.section,
+      })
+    } else {
+      prev.list.push(b)
+    }
+  })
+
+  return rawGroups.map(({ list, first, headingTitle, baseSection }) => {
+    const firstUnlocked = list.find((b) => !b.locked && !b.style.readonlyReason)
+    const effectiveSection = firstUnlocked?.section ?? baseSection
+    const isNarrativeChapter = Boolean(
+      headingTitle && (effectiveSection === '其他' || list[0].section === '其他'),
+    )
+    const title = isNarrativeChapter
+      ? headingTitle!
+      : effectiveSection === '其他' && list[0].style.heading && list.length > 1
+        ? list[0].original.trim()
+        : effectiveSection
+    return {
+      title,
+      section: effectiveSection,
+      headingTitle,
+      list,
+      first,
+    }
+  })
+}
 
 export function isBlockOverlimit(block: Block, terms: string[], tolerance: number): boolean {
   if (block.locked || !block.versions.length) return false

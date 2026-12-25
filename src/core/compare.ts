@@ -38,6 +38,7 @@ export interface CompareSummary {
 
 export interface CompareSectionGroup {
   section: Section
+  title: string
   firstIndex: number
   items: BlockCompareMeta[]
 }
@@ -135,12 +136,22 @@ export function matchesCompareFilter(item: BlockCompareMeta, filter: CompareFilt
 }
 
 export function groupCompareItems(items: readonly BlockCompareMeta[]): CompareSectionGroup[] {
-  const groups: CompareSectionGroup[] = []
+  const groups: (CompareSectionGroup & { headingTitle?: string })[] = []
   for (const item of items) {
     const prev = groups.at(-1)
-    if (!prev || prev.section !== item.block.section || item.block.style.heading) {
+    const headingTitle = item.block.style.headingTitle
+    const startsNew =
+      !prev ||
+      (headingTitle || prev.headingTitle
+        ? headingTitle !== prev.headingTitle
+        : prev.section !== item.block.section || Boolean(item.block.style.heading))
+    if (startsNew) {
+      const title =
+        headingTitle && item.block.section === '其他' ? headingTitle : item.block.section
       groups.push({
         section: item.block.section,
+        title,
+        headingTitle,
         firstIndex: item.index,
         items: [item],
       })
@@ -148,5 +159,10 @@ export function groupCompareItems(items: readonly BlockCompareMeta[]): CompareSe
       prev.items.push(item)
     }
   }
-  return groups
+  return groups.map(({ section, title, firstIndex, items: groupItems }) => ({
+    section,
+    title,
+    firstIndex,
+    items: groupItems,
+  }))
 }
