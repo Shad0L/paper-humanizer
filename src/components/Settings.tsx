@@ -29,11 +29,10 @@ import {
 } from '../core/llm/reasoning'
 import { testConnection, type DiagnosticCode } from '../core/llm/gateway'
 import { fetchModels, getCachedModels } from '../core/llm/models'
+import { buildRewritePrompt } from '../core/llm/scheduler'
 import { download } from '../core/exporter'
-import { count } from '../core/length-guard'
-import { mask } from '../core/mask'
 import { insertAtCursor } from '../core/workflow'
-import { profiles, variables, importProfile, render } from '../prompts'
+import { profiles, variables, importProfile, QUICK_TWEAK_INSTRUCTIONS } from '../prompts'
 import { Modal } from './ui/dialog'
 import { Button } from './ui/button'
 import { Combobox } from './ui/combobox'
@@ -90,6 +89,7 @@ export function SettingsPanel({
   })
   const [focusedEditor, setFocusedEditor] = useState<'global' | 'section'>('section')
   const [previewOpen, setPreviewOpen] = useState(false)
+  const [previewInstruction, setPreviewInstruction] = useState('改写')
   const globalRef = useRef<HTMLTextAreaElement>(null)
   const sectionRef = useRef<HTMLTextAreaElement>(null)
 
@@ -121,36 +121,39 @@ export function SettingsPanel({
     const targetBlock =
       (current && !current.locked ? current : blocks.find((b) => !b.locked)) ?? blocks[0]
     if (!targetBlock) {
+      const fallbackBlock = {
+        blockId: 'preview',
+        original: '实验结果表明，模型准确率达到 94.2%（p < 0.01）[1]，显著优于既有基线方法。',
+        style: {},
+        section,
+        locked: false,
+        selected: true,
+        versions: [],
+        active: -1,
+      }
       return {
         label: COPY.settings.promptPreviewFallbackName,
-        section: section,
-        original: '实验结果表明，模型准确率达到 94.2%（p < 0.01）[1]，显著优于既有基线方法。',
-        prev: '',
+        block: fallbackBlock,
+        blocks: [fallbackBlock],
       }
     }
     const idx = blocks.indexOf(targetBlock)
     return {
       label: `段落 ${String(idx + 1).padStart(2, '0')} · ${targetBlock.section}`,
-      section: targetBlock.section,
-      original: targetBlock.original,
-      prev: idx > 0 ? blocks[idx - 1].original : '',
+      block: targetBlock,
+      blocks,
     }
   }, [doc.blocks, activeBlockIndex, section])
 
   const renderedPreview = useMemo(() => {
     if (!previewOpen) return ''
-    const masked = mask(previewTarget.original, parsedTerms).masked
-    const targetCount = count(masked)
-    return render(p, {
-      text: masked,
-      target: String(targetCount),
-      section: previewTarget.section,
-      instruction: '改写',
-      tolerance: String(s.tolerance),
-      prev_paragraph: previewTarget.prev,
-      protected_terms: parsedTerms,
-    })
-  }, [previewOpen, previewTarget, parsedTerms, p, s.tolerance])
+    return buildRewritePrompt(
+      previewTarget.block,
+      previewInstruction,
+      { prompt: p, terms: parsedTerms, tolerance: s.tolerance },
+      previewTarget.blocks,
+    )
+  }, [previewOpen, previewTarget, previewInstruction, parsedTerms, p, s.tolerance])
 
   function config(patch: Partial<ProviderConfig>) {
     setMessage(null)
@@ -587,10 +590,22 @@ export function SettingsPanel({
           </div>
           {previewOpen && (
             <div className="prompt-preview">
-              <div className="flex items-center justify-between text-xs font-medium text-muted mb-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-muted mb-1.5">
                 <span>
                   {COPY.settings.promptPreviewHeader} · {previewTarget.label}
                 </span>
+                <select
+                  aria-label="预览指令类型"
+                  className="prompt-preview-select"
+                  value={previewInstruction}
+                  onChange={(e) => setPreviewInstruction(e.target.value)}
+                >
+                  {['改写', ...Object.keys(QUICK_TWEAK_INSTRUCTIONS)].map((inst) => (
+                    <option key={inst} value={inst}>
+                      {inst}
+                    </option>
+                  ))}
+                </select>
               </div>
               <pre>{renderedPreview}</pre>
             </div>

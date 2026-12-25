@@ -6,8 +6,10 @@ import { createRoot, type Root } from 'react-dom/client'
 import Dexie from 'dexie'
 import { App } from '../src/components/App'
 import { SettingsPanel } from '../src/components/Settings'
+import { COPY } from '../src/config/copy'
+import { parseText } from '../src/core/parser'
 import { clearModelsCache } from '../src/core/llm/models'
-import { init, loadSample, useDesk } from '../src/store'
+import { init, loadSample, openDocument, useDesk } from '../src/store'
 
 const db = new Dexie('paper-humanizer-db')
 
@@ -198,7 +200,48 @@ describe('P0/P1/P2 UI interactions', () => {
     flushSync(() => previewBtn.click())
     const previewPre = dialog.querySelector('.prompt-preview pre')
     expect(previewPre?.textContent).toContain('[[STAT_')
+    expect(previewPre?.textContent).not.toContain('（未额外指定禁用词）')
     expect(useDesk.getState().doc.id).toBe('sample:zh')
+
+    root.unmount()
+  })
+
+  it('shows dismissible sample guide banner only on sample docs and supports About/Help modal with Esc close', async () => {
+    await loadSample('zh')
+    renderApp()
+
+    // Sample top guide banner renders COPY.samples.topGuideBanner + mock badge
+    const banner = container.querySelector('.sample-guide-banner')
+    expect(banner).toBeTruthy()
+    expect(banner?.textContent).toContain(COPY.samples.topGuideBanner)
+    expect(banner?.textContent).toContain(COPY.mock.bannerLabel)
+
+    // Dismissing the banner hides it
+    const closeBannerBtn = banner?.querySelector('button[aria-label="关闭示例引导"]') as HTMLButtonElement
+    expect(closeBannerBtn).toBeTruthy()
+    flushSync(() => closeBannerBtn.click())
+    expect(container.querySelector('.sample-guide-banner')).toBeNull()
+
+    // Switching to a user's own document keeps banner hidden
+    await openDocument(parseText('这是用户自有论文正文段落。', 'paste', '自有论文'))
+    renderApp()
+    expect(container.querySelector('.sample-guide-banner')).toBeNull()
+
+    // Opening in-app About/Help modal from header button
+    const helpBtn = container.querySelector('button[title="关于与帮助"]') as HTMLButtonElement
+    expect(helpBtn).toBeTruthy()
+    flushSync(() => helpBtn.click())
+    const aboutDialog = document.querySelector('[role="dialog"]')
+    expect(aboutDialog).toBeTruthy()
+    expect(aboutDialog?.textContent).toContain(COPY.samples.topGuideBanner)
+    expect(aboutDialog?.textContent).toContain(COPY.settings.diagNetworkCors)
+    expect(aboutDialog?.querySelectorAll('a[target="_blank"]').length).toBeGreaterThanOrEqual(3)
+
+    // Esc closes About/Help modal
+    flushSync(() => {
+      aboutDialog?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
 
     root.unmount()
   })

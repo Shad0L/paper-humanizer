@@ -28,6 +28,8 @@ import {
   RotateCw,
   Github,
   BookOpen,
+  CircleHelp,
+  ExternalLink,
 } from 'lucide-react'
 import { COPY } from '../config/copy'
 import { EXTERNAL_LINKS } from '../config/links'
@@ -56,7 +58,7 @@ import { Paragraph, type Run } from './Paragraph'
 import { Button } from './ui/button'
 import { useShallow } from 'zustand/react/shallow'
 
-type Panel = 'export' | 'import' | 'library' | 'settings' | 'rules' | ''
+type Panel = 'export' | 'import' | 'library' | 'settings' | 'rules' | 'about' | ''
 const OUTLINE_COLLAPSED_KEY = 'paper-humanizer:outline-collapsed'
 
 function readOutlineCollapsed(): boolean {
@@ -105,6 +107,7 @@ export function App() {
   const [diff, toggle] = useState(true)
   const [mobile, show] = useState(false)
   const [outlineCollapsed, setOutlineCollapsed] = useState(readOutlineCollapsed)
+  const [guideDismissed, setGuideDismissed] = useState(false)
   const [filter, setFilter] = useState<ParagraphFilter>('all')
   const [outlineId, editOutline] = useState('')
   const entry = outlineId ? doc.blocks.find((b) => b.blockId === outlineId) : undefined
@@ -163,6 +166,7 @@ export function App() {
     editOutline('')
     open('')
     setFilter('all')
+    setGuideDismissed(false)
   }, [doc.id])
 
   useEffect(() => {
@@ -291,6 +295,15 @@ export function App() {
             <ShieldCheck />
             {saved ? '已保存至本地' : '未保存'}
           </span>
+          <Button
+            variant="ghost"
+            size="icon"
+            title="关于与帮助"
+            aria-label="关于与帮助"
+            onClick={() => open('about')}
+          >
+            <CircleHelp />
+          </Button>
           <Button asChild variant="ghost" size="icon" title={COPY.links.docsTitle}>
             <a href={EXTERNAL_LINKS.docs} target="_blank" rel="noopener noreferrer">
               <BookOpen />
@@ -320,6 +333,47 @@ export function App() {
           </Button>
         </div>
       </header>
+      {sampleMode && !guideDismissed && (
+        <div className="sample-guide-banner" role="region" aria-label={COPY.samples.sectionTitle}>
+          <div className="sample-guide-text">
+            {!hasConfiguredRoute(settings, 'rewrite') && (
+              <span className="sample-badge">{COPY.mock.bannerLabel}</span>
+            )}
+            <span>{COPY.samples.topGuideBanner}</span>
+          </div>
+          <div className="sample-guide-actions">
+            <Button
+              type="button"
+              size="tiny"
+              variant="outline"
+              disabled={frozen}
+              onClick={() => open('import')}
+            >
+              导入论文
+            </Button>
+            <Button
+              type="button"
+              size="tiny"
+              variant="secondary"
+              disabled={status === 'running' || status === 'classifying'}
+              onClick={() => open('settings')}
+            >
+              配置模型
+            </Button>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-7!"
+              title="关闭"
+              aria-label="关闭示例引导"
+              onClick={() => setGuideDismissed(true)}
+            >
+              <X className="size-4!" />
+            </Button>
+          </div>
+        </div>
+      )}
       <div className={'shell ' + (outlineCollapsed ? 'outline-collapsed' : '')}>
         {mobile && <button className="shade" aria-label="关闭大纲" onClick={() => show(false)} />}
         <aside className={mobile ? 'visible' : ''}>
@@ -621,6 +675,62 @@ export function App() {
           activeBlockIndex={active}
           close={close}
         />
+      ) : panel === 'about' ? (
+        <Modal title="关于与帮助" close={close}>
+          <div className="space-y-4 text-sm leading-relaxed text-ink">
+            <section className="about-section">
+              <h3>{COPY.samples.sectionTitle}</h3>
+              <p>{COPY.samples.topGuideBanner}</p>
+              <p className="hint mt-1">{COPY.samples.sectionDesc}</p>
+            </section>
+            <section className="about-section">
+              <h3>本地隐私与存储</h3>
+              <p>{COPY.files.localEmptyDesc}</p>
+              <p className="hint mt-1">{COPY.settings.sessionOnlyKeysHint}</p>
+            </section>
+            <section className="about-section">
+              <h3>模型连接与 CORS 代理</h3>
+              <p>{COPY.settings.diagNetworkCors}</p>
+            </section>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Button asChild size="sm" variant="outline">
+                <a
+                  href={EXTERNAL_LINKS.docs}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={COPY.links.docsTitle}
+                >
+                  <BookOpen />
+                  {COPY.links.docsLabel}
+                  <ExternalLink className="size-3.5!" />
+                </a>
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <a
+                  href={EXTERNAL_LINKS.corsProxyGuide}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={COPY.links.corsGuideTitle}
+                >
+                  {COPY.links.corsGuideTitle}
+                  <ExternalLink className="size-3.5!" />
+                </a>
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <a
+                  href={EXTERNAL_LINKS.github}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={COPY.links.githubTitle}
+                >
+                  <Github />
+                  {COPY.links.githubTitle}
+                  <ExternalLink className="size-3.5!" />
+                </a>
+              </Button>
+            </div>
+          </div>
+        </Modal>
       ) : (
         panel && <Files mode={panel} close={close} />
       )}

@@ -339,9 +339,16 @@ export async function start(
               },
               options?.delayMs,
             )
-          : await rewrite(block, task, settings, signal, (n) => {
-              if (!signal.aborted) set((s) => ({ progress: { ...s.progress, [id]: n } }))
-            })
+          : await rewrite(
+              block,
+              task,
+              settings,
+              signal,
+              (n) => {
+                if (!signal.aborted) set((s) => ({ progress: { ...s.progress, [id]: n } }))
+              },
+              get().doc.blocks,
+            )
         if (signal.aborted) return
         const label = useMock && task.instruction === '改写' ? COPY.mock.rewriteLabel : task.instruction
         set((s) => ({
