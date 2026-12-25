@@ -4,6 +4,25 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#f6f8fc" />
+    <script>
+      ;(function () {
+        try {
+          var stored = localStorage.getItem('paper_humanizer_theme')
+          var mode =
+            stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system'
+          var dark =
+            mode === 'dark' ||
+            (mode === 'system' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches)
+          var theme = dark ? 'dark' : 'light'
+          document.documentElement.setAttribute('data-theme', theme)
+          document.documentElement.style.colorScheme = theme
+          var meta = document.querySelector('meta[name="theme-color"]')
+          if (meta) meta.setAttribute('content', dark ? '#0f1420' : '#f6f8fc')
+        } catch (e) {}
+      })()
+    </script>
     <title>Paper Humanizer · 论文改写工作台</title>
     <link rel="icon" href="./mark.svg" />
   </head>

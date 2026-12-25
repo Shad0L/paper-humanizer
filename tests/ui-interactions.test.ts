@@ -31,6 +31,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  root.unmount()
   vi.unstubAllGlobals()
 })
 
@@ -185,13 +186,25 @@ describe('P0/P1/P2 UI interactions', () => {
     expect((dialog.querySelector('input[role="combobox"]') as HTMLInputElement).value).toBe('')
     expect(dialog.querySelectorAll('[role="option"]').length).toBe(0)
 
-    // Switch to Prompt template tab -> 12 variable chips + preview button
+    // Switch to Prompt template tab -> 12 Chinese natural-language variable chips + tooltips + preview button
     const promptTab = Array.from(dialog.querySelectorAll('.tabs button')).find((b) =>
       b.textContent?.includes('提示词模板'),
     ) as HTMLButtonElement
     flushSync(() => promptTab.click())
-    const chips = dialog.querySelectorAll('.var-chip')
+    const chips = Array.from(dialog.querySelectorAll('.var-chip')) as HTMLButtonElement[]
     expect(chips.length).toBe(12)
+    expect(chips.map((c) => c.textContent)).toContain('原文字数')
+    expect(chips.map((c) => c.textContent)).toContain('保护词表')
+    expect(chips.map((c) => c.textContent)).toContain('待改写原文')
+    expect(chips[0].getAttribute('title')).toContain('示例：')
+
+    // Clicking a natural-language chip inserts {{原文字数}} at the cursor position
+    const origCountChip = chips.find((c) => c.textContent === '原文字数')!
+    const sectionTextarea = dialog.querySelector('textarea[aria-label="章节规则"]') as HTMLTextAreaElement
+    const prevValue = sectionTextarea.value
+    sectionTextarea.setSelectionRange(prevValue.length, prevValue.length)
+    flushSync(() => origCountChip.click())
+    expect(sectionTextarea.value).toBe(prevValue + '{{原文字数}}')
 
     // Toggle prompt preview
     const previewBtn = Array.from(dialog.querySelectorAll('button')).find((b) =>

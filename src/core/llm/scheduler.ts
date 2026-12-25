@@ -10,15 +10,15 @@ import {
 import {
   BUILTIN_PROMPT_PROFILES,
   QUICK_TWEAK_INSTRUCTIONS,
+  TEMPLATE_TOKEN_PATTERN,
   render,
+  resolveTemplateVariableKey,
   type QuickTweakLabel,
 } from '../../prompts'
 import { complete, extract } from './gateway'
 import { resolveRouteConfig } from './reasoning'
 import { mask } from '../mask'
 import { count, compare } from '../length-guard'
-
-const TEMPLATE_TOKEN_PATTERN = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g
 
 export function isQuickTweakLabel(label: string): label is QuickTweakLabel {
   return Object.prototype.hasOwnProperty.call(QUICK_TWEAK_INSTRUCTIONS, label)
@@ -70,9 +70,10 @@ function expandQuickTweakInstruction(
       meta.protectedTerms || '（无额外指定专有名词，但仍须保留全部 [[...]] 占位符与既有学术术语）',
     banned_words: meta.bannedWords || '（未额外指定禁用词）',
   }
-  return template.replace(TEMPLATE_TOKEN_PATTERN, (match, key: string) =>
-    key in vars ? vars[key] : match,
-  )
+  return template.replace(TEMPLATE_TOKEN_PATTERN, (match, rawKey: string) => {
+    const key = resolveTemplateVariableKey(rawKey)
+    return key in vars ? vars[key] : match
+  })
 }
 
 export function buildRewritePrompt(

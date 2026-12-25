@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react'
+import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import {
   PanelLeft,
   PanelLeftClose,
@@ -30,6 +30,7 @@ import {
   BookOpen,
   CircleHelp,
   ExternalLink,
+  Columns2,
 } from 'lucide-react'
 import { COPY } from '../config/copy'
 import { EXTERNAL_LINKS } from '../config/links'
@@ -54,11 +55,16 @@ import { useDesk, modify, start, pause, clearQueue, structure, notify } from '..
 import { Files } from './Files'
 import { EmptyWorkspace } from './EmptyWorkspace'
 import { SettingsPanel } from './Settings'
-import { Paragraph, type Run } from './Paragraph'
+import { Paragraph, type DirtyEditHandle, type Run } from './Paragraph'
+import { CompareView } from './CompareView'
+import { ThemeToggle } from './ThemeToggle'
 import { Button } from './ui/button'
 import { useShallow } from 'zustand/react/shallow'
 
 type Panel = 'export' | 'import' | 'library' | 'settings' | 'rules' | 'about' | ''
+type AppView = 'home' | 'workbench' | 'compare'
+type GuardModal = '' | 'task' | 'unsaved'
+
 const OUTLINE_COLLAPSED_KEY = 'paper-humanizer:outline-collapsed'
 
 function readOutlineCollapsed(): boolean {
@@ -102,6 +108,8 @@ export function App() {
       mockRun,
     })),
   )
+  const [view, setView] = useState<AppView>(() => (doc.id ? 'workbench' : 'home'))
+  const [guardModal, setGuardModal] = useState<GuardModal>('')
   const [initialRoute, setRoute] = useState<'structure' | 'rewrite'>('rewrite')
   const [panel, open] = useState<Panel>('')
   const [diff, toggle] = useState(true)
@@ -113,7 +121,23 @@ export function App() {
   const entry = outlineId ? doc.blocks.find((b) => b.blockId === outlineId) : undefined
   const [expanded, expand] = useState<number[]>([0])
   const [active, activate] = useState(0)
+  const [highlightedBlockId, setHighlightedBlockId] = useState('')
   const viewport = useRef<HTMLDivElement>(null)
+  const prevDocIdRef = useRef(doc.id)
+
+  const dirtyEditsRef = useRef(new Map<string, DirtyEditHandle>())
+  const statusRef = useRef(status)
+  statusRef.current = status
+
+  const handleDirtyChange = useCallback((blockId: string, handle: DirtyEditHandle | null) => {
+    const map = dirtyEditsRef.current
+    if (handle) {
+      map.set(blockId, handle)
+    } else {
+      map.delete(blockId)
+    }
+  }, [])
+
   const groups = useMemo(() => groupBlocks(doc.blocks), [doc.blocks])
   const { routes, tolerance, terms } = settings
   const frozen = status !== 'idle'
@@ -159,6 +183,8 @@ export function App() {
   }, [doc.blocks, terms, tolerance, settings.prompt])
 
   useEffect(() => {
+    const prevId = prevDocIdRef.current
+    prevDocIdRef.current = doc.id
     if (viewport.current) viewport.current.scrollTop = 0
     activate(0)
     expand([0])
@@ -167,6 +193,14 @@ export function App() {
     open('')
     setFilter('all')
     setGuideDismissed(false)
+    setHighlightedBlockId('')
+    dirtyEditsRef.current.clear()
+
+    if (!doc.id) {
+      setView('home')
+    } else if (prevId !== doc.id) {
+      setView('workbench')
+    }
   }, [doc.id])
 
   useEffect(() => {
@@ -175,6 +209,28 @@ export function App() {
       return () => clearTimeout(id)
     }
   }, [notice])
+
+  useEffect(() => {
+    if (!highlightedBlockId) return
+    const id = setTimeout(() => setHighlightedBlockId(''), 3200)
+    return () => clearTimeout(id)
+  }, [highlightedBlockId])
+
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      const curStatus = statusRef.current
+      if (
+        curStatus === 'running' ||
+        curStatus === 'classifying' ||
+        dirtyEditsRef.current.size > 0
+      ) {
+        event.preventDefault()
+        event.returnValue = ''
+      }
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [])
 
   function toggleOutlineCollapsed() {
     setOutlineCollapsed((prev) => {
@@ -188,8 +244,99 @@ export function App() {
     })
   }
 
+  function handleLogoClick() {
+    if (status !== 'idle') {
+      setGuardModal('task')
+      return
+    }
+    if (dirtyEditsRef.current.size > 0) {
+      setGuardModal('unsaved')
+      return
+    }
+    setView('home')
+  }
+
+  function handleAbortAndGoHome() {
+    clearQueue()
+    for (const handle of dirtyEditsRef.current.values()) handle.discard()
+    dirtyEditsRef.current.clear()
+    setGuardModal('')
+    setView('home')
+  }
+
+  function handleSaveAndGoHome() {
+    const handles = Array.from(dirtyEditsRef.current.values())
+    let allSaved = true
+    for (const handle of handles) {
+      if (!handle.save()) allSaved = false
+    }
+    setGuardModal('')
+    if (allSaved) {
+      dirtyEditsRef.current.clear()
+      setView('home')
+    } else {
+      notify(COPY.guard.saveFailedNotice)
+    }
+  }
+
+  function handleDiscardAndGoHome() {
+    for (const handle of dirtyEditsRef.current.values()) handle.discard()
+    dirtyEditsRef.current.clear()
+    setGuardModal('')
+    setView('home')
+  }
+
+  function enterCompareView() {
+    if (dirtyEditsRef.current.size > 0) {
+      for (const handle of dirtyEditsRef.current.values()) {
+        if (!handle.save()) {
+          notify(COPY.guard.saveFailedNotice)
+          return
+        }
+      }
+      dirtyEditsRef.current.clear()
+    }
+    if (done === 0) notify(COPY.workspace.nextCompareNoRewriteHint)
+    setView('compare')
+  }
+
+  function handleJumpFromCompare(blockId: string) {
+    const idx = doc.blocks.findIndex((b) => b.blockId === blockId)
+    setView('workbench')
+    if (idx !== -1) {
+      activate(idx)
+      if (filter !== 'all' && !matchesFilter(doc.blocks[idx], filter, terms, tolerance)) {
+        setFilter('all')
+      }
+      const groupIdx = groups.findLastIndex((g) => g.first <= idx)
+      if (groupIdx !== -1 && !expanded.includes(groups[groupIdx].first)) {
+        expand((prev) => [...prev, groups[groupIdx].first])
+      }
+      setHighlightedBlockId(blockId)
+      requestAnimationFrame(() => {
+        document
+          .getElementById('block-' + blockId)
+          ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      })
+    }
+  }
+
+  function handleRevertFromCompare(blockId: string) {
+    modify([blockId], { active: -1 })
+    notify(COPY.compare.revertedNotice)
+  }
+
   if (!ready) return <div className="grid h-dvh place-items-center">正在读取本地工作区…</div>
-  if (!doc.id) return <EmptyWorkspace notice={notice} />
+  if (!doc.id || view === 'home') {
+    return (
+      <EmptyWorkspace
+        notice={notice}
+        activeDoc={doc.id ? doc : undefined}
+        onResumeActive={doc.id ? () => setView('workbench') : undefined}
+        onEnteredWorkspace={() => setView('workbench')}
+      />
+    )
+  }
 
   function ensure(role: 'structure' | 'rewrite') {
     if (hasConfiguredRoute(settings, role)) return true
@@ -265,14 +412,22 @@ export function App() {
   return (
     <div className="app">
       <header className="top">
-        <button className="mobile-menu" title="文档大纲" onClick={() => show(!mobile)}>
-          <PanelLeft />
-        </button>
-        <div className="brand">
+        {view === 'workbench' && (
+          <button className="mobile-menu" title="文档大纲" onClick={() => show(!mobile)}>
+            <PanelLeft />
+          </button>
+        )}
+        <button
+          type="button"
+          className="brand brand-btn"
+          title={COPY.home.logoTitle}
+          aria-label={COPY.home.logoAria}
+          onClick={handleLogoClick}
+        >
           <img src={import.meta.env.BASE_URL + 'mark.svg'} alt="" />
           Paper Humanizer
-        </div>
-        {outlineCollapsed && (
+        </button>
+        {view === 'workbench' && outlineCollapsed && (
           <Button
             className="desktop-outline-toggle"
             variant="ghost"
@@ -314,6 +469,7 @@ export function App() {
               <Github />
             </a>
           </Button>
+          <ThemeToggle />
           <Button
             variant="ghost"
             size="icon"
@@ -323,7 +479,12 @@ export function App() {
           >
             <Settings />
           </Button>
-          <Button variant="outline" onClick={() => open('import')} disabled={frozen} title="导入文档">
+          <Button
+            variant="outline"
+            onClick={() => open('import')}
+            disabled={frozen}
+            title="导入文档"
+          >
             <Upload />
             <span>导入</span>
           </Button>
@@ -333,341 +494,415 @@ export function App() {
           </Button>
         </div>
       </header>
-      {sampleMode && !guideDismissed && (
-        <div className="sample-guide-banner" role="region" aria-label={COPY.samples.sectionTitle}>
-          <div className="sample-guide-text">
-            {!hasConfiguredRoute(settings, 'rewrite') && (
-              <span className="sample-badge">{COPY.mock.bannerLabel}</span>
+
+      {view === 'compare' ? (
+        <CompareView
+          doc={doc}
+          terms={terms}
+          tolerance={tolerance}
+          onBackToWorkbench={() => setView('workbench')}
+          onJumpToBlock={handleJumpFromCompare}
+          onRevertBlock={handleRevertFromCompare}
+          onOpenExport={() => open('export')}
+        />
+      ) : (
+        <>
+          {sampleMode && !guideDismissed && (
+            <div
+              className="sample-guide-banner"
+              role="region"
+              aria-label={COPY.samples.sectionTitle}
+            >
+              <div className="sample-guide-text">
+                {!hasConfiguredRoute(settings, 'rewrite') && (
+                  <span className="sample-badge">{COPY.mock.bannerLabel}</span>
+                )}
+                <span>{COPY.samples.topGuideBanner}</span>
+              </div>
+              <div className="sample-guide-actions">
+                <Button
+                  type="button"
+                  size="tiny"
+                  variant="outline"
+                  disabled={frozen}
+                  onClick={() => open('import')}
+                >
+                  导入论文
+                </Button>
+                <Button
+                  type="button"
+                  size="tiny"
+                  variant="secondary"
+                  disabled={status === 'running' || status === 'classifying'}
+                  onClick={() => open('settings')}
+                >
+                  配置模型
+                </Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="size-7!"
+                  title="关闭"
+                  aria-label="关闭示例引导"
+                  onClick={() => setGuideDismissed(true)}
+                >
+                  <X className="size-4!" />
+                </Button>
+              </div>
+            </div>
+          )}
+          <div className={'shell ' + (outlineCollapsed ? 'outline-collapsed' : '')}>
+            {mobile && (
+              <button className="shade" aria-label="关闭大纲" onClick={() => show(false)} />
             )}
-            <span>{COPY.samples.topGuideBanner}</span>
-          </div>
-          <div className="sample-guide-actions">
-            <Button
-              type="button"
-              size="tiny"
-              variant="outline"
-              disabled={frozen}
-              onClick={() => open('import')}
-            >
-              导入论文
-            </Button>
-            <Button
-              type="button"
-              size="tiny"
-              variant="secondary"
-              disabled={status === 'running' || status === 'classifying'}
-              onClick={() => open('settings')}
-            >
-              配置模型
-            </Button>
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              className="size-7!"
-              title="关闭"
-              aria-label="关闭示例引导"
-              onClick={() => setGuideDismissed(true)}
-            >
-              <X className="size-4!" />
-            </Button>
-          </div>
-        </div>
-      )}
-      <div className={'shell ' + (outlineCollapsed ? 'outline-collapsed' : '')}>
-        {mobile && <button className="shade" aria-label="关闭大纲" onClick={() => show(false)} />}
-        <aside className={mobile ? 'visible' : ''}>
-          <div className="outline-heading">
-            <ListTree />
-            文档大纲
-            <Button
-              variant="ghost"
-              title="识别论文结构"
-              size="tiny"
-              className="ml-auto text-primary!"
-              disabled={frozen}
-              onClick={handleStructure}
-            >
-              <ScanLine />
-              智能识别
-            </Button>
-            <Button
-              className="desktop-outline-toggle"
-              variant="ghost"
-              size="icon"
-              title={COPY.workspace.outlineCollapse}
-              aria-label={COPY.workspace.outlineCollapse}
-              onClick={toggleOutlineCollapsed}
-            >
-              <PanelLeftClose />
-            </Button>
-          </div>
-          <div className="selection">
-            <label>
-              <input
-                type="checkbox"
-                disabled={frozen}
-                checked={!!available.length && selected.length === available.length}
-                onChange={(e) =>
-                  modify(
-                    available.map((b) => b.blockId),
-                    { selected: e.target.checked },
-                  )
-                }
-              />
-              全选
-            </label>
-            <span>
-              已选 {selected.length} / {doc.blocks.length} 段
-            </span>
-          </div>
-          <nav>
-            {groups.map(({ title, list, first }, i) => {
-              const isOpen = expanded.includes(first)
-              return (
-                <div key={first}>
-                  <button
-                    className={'chapter ' + (i === activeGroup ? 'current' : '')}
-                    title={list[0].style.heading ? list[0].original : title}
-                    onClick={() => {
-                      expand(isOpen ? expanded.filter((f) => f !== first) : [...expanded, first])
-                      if (!isOpen || activeGroup !== i) go(first)
-                    }}
-                  >
-                    {isOpen ? <ChevronDown /> : <ChevronRight />}
-                    <span>{title}</span>
-                    {list.every((b) => b.locked) && <LockKeyhole />}
-                    <small>{list.length}</small>
-                  </button>
-                  {isOpen && (
-                    <div className="children">
-                      {list.map((b, j) => (
-                        <div
-                          key={b.blockId}
-                          className={'child ' + (active === first + j ? 'focused' : '')}
-                        >
-                          <input
-                            aria-label={'选择段落 ' + (first + j + 1)}
-                            type="checkbox"
-                            checked={b.selected}
-                            disabled={frozen || b.locked}
-                            onChange={(e) => modify([b.blockId], { selected: e.target.checked })}
-                          />
-                          <button title={b.original} onClick={() => go(first + j)}>
-                            段落 {String(first + j + 1).padStart(2, '0')}
-                          </button>
-                          <button
-                            className="entry-settings"
-                            disabled={frozen || !!b.style.readonlyReason}
-                            title={b.style.readonlyReason ?? '分类与锁定'}
-                            onClick={() => editOutline(b.blockId)}
-                          >
-                            <Ellipsis />
-                          </button>
-                          {b.locked ? (
-                            <LockKeyhole />
-                          ) : b.versions.length ? (
-                            <CircleCheck className="text-emerald-500" />
-                          ) : (
-                            <i />
-                          )}
+            <aside className={mobile ? 'visible' : ''}>
+              <div className="outline-heading">
+                <ListTree />
+                文档大纲
+                <Button
+                  variant="ghost"
+                  title="识别论文结构"
+                  size="tiny"
+                  className="ml-auto text-primary!"
+                  disabled={frozen}
+                  onClick={handleStructure}
+                >
+                  <ScanLine />
+                  智能识别
+                </Button>
+                <Button
+                  className="desktop-outline-toggle"
+                  variant="ghost"
+                  size="icon"
+                  title={COPY.workspace.outlineCollapse}
+                  aria-label={COPY.workspace.outlineCollapse}
+                  onClick={toggleOutlineCollapsed}
+                >
+                  <PanelLeftClose />
+                </Button>
+              </div>
+              <div className="selection">
+                <label>
+                  <input
+                    type="checkbox"
+                    disabled={frozen}
+                    checked={!!available.length && selected.length === available.length}
+                    onChange={(e) =>
+                      modify(
+                        available.map((b) => b.blockId),
+                        { selected: e.target.checked },
+                      )
+                    }
+                  />
+                  全选
+                </label>
+                <span>
+                  已选 {selected.length} / {doc.blocks.length} 段
+                </span>
+              </div>
+              <nav>
+                {groups.map(({ title, list, first }, i) => {
+                  const isOpen = expanded.includes(first)
+                  return (
+                    <div key={first}>
+                      <button
+                        className={'chapter ' + (i === activeGroup ? 'current' : '')}
+                        title={list[0].style.heading ? list[0].original : title}
+                        onClick={() => {
+                          expand(
+                            isOpen ? expanded.filter((f) => f !== first) : [...expanded, first],
+                          )
+                          if (!isOpen || activeGroup !== i) go(first)
+                        }}
+                      >
+                        {isOpen ? <ChevronDown /> : <ChevronRight />}
+                        <span>{title}</span>
+                        {list.every((b) => b.locked) && <LockKeyhole />}
+                        <small>{list.length}</small>
+                      </button>
+                      {isOpen && (
+                        <div className="children">
+                          {list.map((b, j) => (
+                            <div
+                              key={b.blockId}
+                              className={'child ' + (active === first + j ? 'focused' : '')}
+                            >
+                              <input
+                                aria-label={'选择段落 ' + (first + j + 1)}
+                                type="checkbox"
+                                checked={b.selected}
+                                disabled={frozen || b.locked}
+                                onChange={(e) =>
+                                  modify([b.blockId], { selected: e.target.checked })
+                                }
+                              />
+                              <button title={b.original} onClick={() => go(first + j)}>
+                                段落 {String(first + j + 1).padStart(2, '0')}
+                              </button>
+                              <button
+                                className="entry-settings"
+                                disabled={frozen || !!b.style.readonlyReason}
+                                title={b.style.readonlyReason ?? '分类与锁定'}
+                                onClick={() => editOutline(b.blockId)}
+                              >
+                                <Ellipsis />
+                              </button>
+                              {b.locked ? (
+                                <LockKeyhole />
+                              ) : b.versions.length ? (
+                                <CircleCheck className="text-emerald-500" />
+                              ) : (
+                                <i />
+                              )}
+                            </div>
+                          ))}
                         </div>
-                      ))}
+                      )}
                     </div>
-                  )}
+                  )
+                })}
+              </nav>
+              <div className="aside-footer">
+                <div className="flex justify-between">
+                  改写进度{' '}
+                  <b>
+                    {done} / {available.length} 段
+                  </b>
                 </div>
-              )
-            })}
-          </nav>
-          <div className="aside-footer">
-            <div className="flex justify-between">
-              改写进度{' '}
-              <b>
-                {done} / {available.length} 段
-              </b>
-            </div>
-            <div className="progress">
-              <div style={{ width: (100 * done) / Math.max(1, available.length) + '%' }} />
-            </div>
-            <button
-              onClick={() => open('settings')}
-              disabled={status === 'running' || status === 'classifying'}
-            >
-              <Cpu />
-              <span className="truncate">
-                {routes.rewrite.model || COPY.workspace.unselectedModel}
-              </span>
-              <Settings2 className="ml-auto" />
-            </button>
-          </div>
-        </aside>
-        <main>
-          <div className="command">
-            <div className="metrics">
-              <div>
-                原文 <b>{fmt(total.before)}</b> 字
+                <div className="progress">
+                  <div style={{ width: (100 * done) / Math.max(1, available.length) + '%' }} />
+                </div>
+                <button
+                  onClick={() => open('settings')}
+                  disabled={status === 'running' || status === 'classifying'}
+                >
+                  <Cpu />
+                  <span className="truncate">
+                    {routes.rewrite.model || COPY.workspace.unselectedModel}
+                  </span>
+                  <Settings2 className="ml-auto" />
+                </button>
               </div>
-              <ArrowRight />
-              <div>
-                改写后 <b>{fmt(total.after)}</b> 字
-              </div>
-              <span className={'badge ' + total.level}>{total.display}</span>
-              <div className="tokens" title="按勾选段落及提示词长度粗估，不含重试、推理和额外修复">
-                <Coins /> 预估 {fmt(total.tokens)} Token
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="outline"
-                size="icon"
-                title="字数容差与保护词表"
-                onClick={() => open('rules')}
-                disabled={status === 'running' || status === 'classifying'}
-              >
-                <SlidersHorizontal />
-              </Button>
-              {!frozen ? (
-                <>
-                  {!!retryableIds.length && (
-                    <Button
-                      variant="outline"
-                      onClick={() => run(retryableIds, '改写', 'trial2')}
-                      title={COPY.workspace.retryIssuesButton}
-                    >
-                      <RotateCw className="size-3.5!" />
-                      {COPY.workspace.retryIssuesButton} ({retryableIds.length})
-                    </Button>
-                  )}
+            </aside>
+            <main>
+              <div className="command">
+                <div className="metrics">
+                  <div>
+                    原文 <b>{fmt(total.before)}</b> 字
+                  </div>
+                  <ArrowRight />
+                  <div>
+                    改写后 <b>{fmt(total.after)}</b> 字
+                  </div>
+                  <span className={'badge ' + total.level}>{total.display}</span>
+                  <div
+                    className="tokens"
+                    title="按勾选段落及提示词长度粗估，不含重试、推理和额外修复"
+                  >
+                    <Coins /> 预估 {fmt(total.tokens)} Token
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     variant="outline"
+                    size="icon"
+                    title="字数容差与保护词表"
+                    onClick={() => open('rules')}
+                    disabled={status === 'running' || status === 'classifying'}
+                  >
+                    <SlidersHorizontal />
+                  </Button>
+                  {!frozen ? (
+                    <>
+                      {!!retryableIds.length && (
+                        <Button
+                          variant="outline"
+                          onClick={() => run(retryableIds, '改写', 'trial2')}
+                          title={COPY.workspace.retryIssuesButton}
+                        >
+                          <RotateCw className="size-3.5!" />
+                          {COPY.workspace.retryIssuesButton} ({retryableIds.length})
+                        </Button>
+                      )}
+                      <Button
+                        variant="outline"
+                        onClick={() =>
+                          run(
+                            selected.slice(0, 2).map((b) => b.blockId),
+                            '改写',
+                            'trial2',
+                          )
+                        }
+                      >
+                        <FlaskConical />
+                        先试跑 2 段
+                      </Button>
+                      <Button onClick={() => run(selected.map((b) => b.blockId), '改写', 'full')}>
+                        <Play className="fill-current size-3.5!" />
+                        开始全篇
+                      </Button>
+                      <Button
+                        variant={done > 0 ? 'secondary' : 'outline'}
+                        className={done > 0 ? 'next-compare-highlight' : ''}
+                        onClick={enterCompareView}
+                      >
+                        <Columns2 />
+                        {COPY.workspace.nextCompareButton}
+                        <ArrowRight className="size-3.5!" />
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-xs text-muted">
+                        {status === 'classifying'
+                          ? '正在识别结构…'
+                          : tasks.filter((t) => t.state === 'done').length +
+                            ' / ' +
+                            tasks.length +
+                            ' 段'}
+                      </span>
+                      {status === 'paused' ? (
+                        <>
+                          <Button variant="outline" onClick={clearQueue}>
+                            结束任务
+                          </Button>
+                          <Button onClick={handleResume}>
+                            <Play />
+                            继续
+                          </Button>
+                        </>
+                      ) : (
+                        <Button onClick={pause}>
+                          <Pause />
+                          {status === 'classifying' ? '取消' : '暂停'}
+                        </Button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="filter-bar" role="tablist" aria-label="段落状态筛选">
+                {FILTER_OPTIONS.map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={filter === key}
+                    className={'filter-pill ' + (filter === key ? 'active' : '')}
+                    onClick={() => setFilter(key)}
+                  >
+                    <span>{label}</span>
+                    <small>{filterCounts[key]}</small>
+                  </button>
+                ))}
+              </div>
+
+              {!!failed.length && !frozen && (
+                <div className="failed">
+                  <span>
+                    {failed.length} 段未完成 · {failed[0].error}
+                  </span>
+                  <button
                     onClick={() =>
                       run(
-                        selected.slice(0, 2).map((b) => b.blockId),
+                        failed.map((t) => t.blockId),
                         '改写',
                         'trial2',
                       )
                     }
                   >
-                    <FlaskConical />
-                    先试跑 2 段
-                  </Button>
-                  <Button onClick={() => run(selected.map((b) => b.blockId), '改写', 'full')}>
-                    <Play className="fill-current size-3.5!" />
-                    开始全篇
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <span className="text-xs text-muted">
-                    {status === 'classifying'
-                      ? '正在识别结构…'
-                      : tasks.filter((t) => t.state === 'done').length + ' / ' + tasks.length + ' 段'}
-                  </span>
-                  {status === 'paused' ? (
-                    <>
-                      <Button variant="outline" onClick={clearQueue}>
-                        结束任务
-                      </Button>
-                      <Button onClick={handleResume}>
-                        <Play />
-                        继续
-                      </Button>
-                    </>
-                  ) : (
-                    <Button onClick={pause}>
-                      <Pause />
-                      {status === 'classifying' ? '取消' : '暂停'}
-                    </Button>
-                  )}
-                </>
+                    重试
+                  </button>
+                  <button onClick={clearQueue}>
+                    <X />
+                  </button>
+                </div>
               )}
-            </div>
-          </div>
-
-          <div className="filter-bar" role="tablist" aria-label="段落状态筛选">
-            {FILTER_OPTIONS.map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={filter === key}
-                className={'filter-pill ' + (filter === key ? 'active' : '')}
-                onClick={() => setFilter(key)}
-              >
-                <span>{label}</span>
-                <small>{filterCounts[key]}</small>
-              </button>
-            ))}
-          </div>
-
-          {!!failed.length && !frozen && (
-            <div className="failed">
-              <span>
-                {failed.length} 段未完成 · {failed[0].error}
-              </span>
-              <button
-                onClick={() =>
-                  run(
-                    failed.map((t) => t.blockId),
-                    '改写',
-                    'trial2',
-                  )
-                }
-              >
-                重试
-              </button>
-              <button onClick={clearQueue}>
-                <X />
-              </button>
-            </div>
-          )}
-          <div className="columns">
-            <div>
-              <FileText />
-              原文
-            </div>
-            <div>
-              <Sparkles />
-              改写稿
-              <button role="switch" aria-checked={diff} onClick={() => toggle(!diff)}>
-                差异高亮
-                <span className={diff ? 'on' : ''} />
-              </button>
-            </div>
-          </div>
-          <div
-            className="viewport"
-            ref={viewport}
-            onScroll={(e) => {
-              const el = e.currentTarget,
-                top = el.getBoundingClientRect().top
-              const next = Array.from(el.children).findIndex(
-                (node) => node.getBoundingClientRect().bottom > top + 50,
-              )
-              if (next !== -1 && visibleBlocks[next]) activate(visibleBlocks[next].index)
-            }}
-          >
-            {visibleBlocks.length ? (
-              visibleBlocks.map(({ block, index }) => (
-                <Paragraph
-                  key={doc.id + block.blockId}
-                  b={block}
-                  n={index + 1}
-                  diff={diff}
-                  run={run}
-                />
-              ))
-            ) : (
-              <div className="filter-empty">
-                <p className="text-muted">{COPY.workspace.filterEmpty}</p>
-                <Button variant="outline" size="sm" onClick={() => setFilter('all')}>
-                  {COPY.workspace.filterAll}
-                </Button>
+              <div className="columns">
+                <div>
+                  <FileText />
+                  原文
+                </div>
+                <div>
+                  <Sparkles />
+                  改写稿
+                  <button role="switch" aria-checked={diff} onClick={() => toggle(!diff)}>
+                    差异高亮
+                    <span className={diff ? 'on' : ''} />
+                  </button>
+                </div>
               </div>
-            )}
+              <div
+                className="viewport"
+                ref={viewport}
+                onScroll={(e) => {
+                  const el = e.currentTarget,
+                    top = el.getBoundingClientRect().top
+                  const next = Array.from(el.children).findIndex(
+                    (node) => node.getBoundingClientRect().bottom > top + 50,
+                  )
+                  if (next !== -1 && visibleBlocks[next]) activate(visibleBlocks[next].index)
+                }}
+              >
+                {visibleBlocks.length ? (
+                  visibleBlocks.map(({ block, index }) => (
+                    <Paragraph
+                      key={doc.id + block.blockId}
+                      b={block}
+                      n={index + 1}
+                      diff={diff}
+                      run={run}
+                      highlighted={highlightedBlockId === block.blockId}
+                      onDirtyChange={handleDirtyChange}
+                    />
+                  ))
+                ) : (
+                  <div className="filter-empty">
+                    <p className="text-muted">{COPY.workspace.filterEmpty}</p>
+                    <Button variant="outline" size="sm" onClick={() => setFilter('all')}>
+                      {COPY.workspace.filterAll}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </main>
           </div>
-        </main>
-      </div>
+        </>
+      )}
+
+      {guardModal === 'task' && (
+        <Modal title={COPY.guard.taskTitle} close={() => setGuardModal('')}>
+          <p className="m-0 text-sm leading-relaxed text-ink">{COPY.guard.taskMessage}</p>
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={() => setGuardModal('')}>
+              {COPY.guard.stayButton}
+            </Button>
+            <Button type="button" variant="danger" onClick={handleAbortAndGoHome}>
+              {COPY.guard.abortAndGoHome}
+            </Button>
+          </div>
+        </Modal>
+      )}
+
+      {guardModal === 'unsaved' && (
+        <Modal title={COPY.guard.unsavedTitle} close={() => setGuardModal('')}>
+          <p className="m-0 text-sm leading-relaxed text-ink">{COPY.guard.unsavedMessage}</p>
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Button type="button" variant="ghost" onClick={() => setGuardModal('')}>
+              {COPY.guard.continueEditing}
+            </Button>
+            <Button type="button" variant="outline" onClick={handleDiscardAndGoHome}>
+              {COPY.guard.discardAndGoHome}
+            </Button>
+            <Button type="button" onClick={handleSaveAndGoHome}>
+              {COPY.guard.saveAndGoHome}
+            </Button>
+          </div>
+        </Modal>
+      )}
+
       {panel === 'rules' || panel === 'settings' ? (
         <SettingsPanel
           route={initialRoute}
@@ -732,7 +967,7 @@ export function App() {
           </div>
         </Modal>
       ) : (
-        panel && <Files mode={panel} close={close} />
+        panel && <Files mode={panel} close={close} onOpened={() => setView('workbench')} />
       )}
       {entry && (
         <Modal title="分类与锁定" close={() => editOutline('')}>
@@ -750,7 +985,9 @@ export function App() {
           </label>
           <Button
             variant="outline"
-            onClick={() => modify([entry.blockId], { locked: !entry.locked, selected: entry.locked })}
+            onClick={() =>
+              modify([entry.blockId], { locked: !entry.locked, selected: entry.locked })
+            }
           >
             <LockKeyhole />
             {entry.locked ? '解除锁定' : '锁定段落'}

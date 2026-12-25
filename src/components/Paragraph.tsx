@@ -25,10 +25,28 @@ import { Button } from './ui/button'
 import { Modal } from './ui/dialog'
 
 export type Run = (ids: string[], instruction?: string, action?: RunAction) => void
+export interface DirtyEditHandle {
+  save: () => boolean
+  discard: () => void
+}
 
 const QUICK_TWEAKS = ['打散长句', '精准压缩', '精准扩写', '更自然'] as const
 
-export function Paragraph({ b, n, diff, run }: { b: Block; n: number; diff: boolean; run: Run }) {
+export function Paragraph({
+  b,
+  n,
+  diff,
+  run,
+  highlighted = false,
+  onDirtyChange,
+}: {
+  b: Block
+  n: number
+  diff: boolean
+  run: Run
+  highlighted?: boolean
+  onDirtyChange?: (blockId: string, handle: DirtyEditHandle | null) => void
+}) {
   const settings = useDesk((s) => s.settings)
   const status = useDesk((s) => s.status)
   const progress = useDesk((s) => s.progress[b.blockId])
@@ -37,6 +55,7 @@ export function Paragraph({ b, n, diff, run }: { b: Block; n: number; diff: bool
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [editError, setEditError] = useState('')
+  const initialDraftRef = useRef('')
 
   const [tweakOpen, setTweakOpen] = useState(false)
   const [customTweak, setCustomTweak] = useState('')
@@ -93,30 +112,60 @@ export function Paragraph({ b, n, diff, run }: { b: Block; n: number; diff: bool
       ) : null,
     )
 
+  function syncDirty(nextEditing: boolean, nextDraft: string) {
+    if (!onDirtyChange) return
+    if (nextEditing && nextDraft !== initialDraftRef.current) {
+      onDirtyChange(id, {
+        save: () => saveRef.current(),
+        discard: () => cancelRef.current(),
+      })
+    } else {
+      onDirtyChange(id, null)
+    }
+  }
+
   function beginInlineEdit() {
     if (locked || frozen) return
     setTweakOpen(false)
-    setDraft(candidate ?? original)
+    const base = candidate ?? original
+    initialDraftRef.current = base
+    setDraft(base)
     setEditError('')
     setEditing(true)
+    syncDirty(true, base)
   }
 
   function cancelInlineEdit() {
     setEditing(false)
     setEditError('')
+    syncDirty(false, '')
   }
 
-  function saveInlineEdit() {
+  function saveInlineEdit(): boolean {
     try {
       const result = draft.trim()
       protectedText.validate(result)
       if (result !== candidate) addVersion(b, result, '手动编辑')
       setEditing(false)
       setEditError('')
+      syncDirty(false, '')
+      return true
     } catch (e) {
       setEditError(errorMessage(e))
+      return false
     }
   }
+
+  const saveRef = useRef(saveInlineEdit)
+  const cancelRef = useRef(cancelInlineEdit)
+  saveRef.current = saveInlineEdit
+  cancelRef.current = cancelInlineEdit
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(id, null)
+    }
+  }, [id, onDirtyChange])
 
   function submitTweak(instruction: string) {
     const trimmed = instruction.trim()
@@ -159,7 +208,7 @@ export function Paragraph({ b, n, diff, run }: { b: Block; n: number; diff: bool
   }
 
   return (
-    <article className="pair" id={'block-' + id}>
+    <article className={'pair' + (highlighted ? ' block-jump-highlight' : '')} id={'block-' + id}>
       <section className="side left-side">
         <header>
           <span className="idx">{String(n).padStart(2, '0')}</span>
@@ -296,7 +345,9 @@ export function Paragraph({ b, n, diff, run }: { b: Block; n: number; diff: bool
               aria-label="编辑改写稿"
               value={draft}
               onChange={(e) => {
-                setDraft(e.target.value)
+                const next = e.target.value
+                setDraft(next)
+                syncDirty(true, next)
                 if (editError) setEditError('')
               }}
               onKeyDown={(e) => {
@@ -309,7 +360,7 @@ export function Paragraph({ b, n, diff, run }: { b: Block; n: number; diff: bool
                 }
               }}
             />
-            {editError && <p className="text-xs text-red-600">{editError}</p>}
+            {editError && <p className="text-xs text-[var(--diag-error-text)]">{editError}</p>}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" size="sm" onClick={cancelInlineEdit}>
                 {COPY.paragraph.inlineEditCancel}
@@ -343,7 +394,7 @@ export function Paragraph({ b, n, diff, run }: { b: Block; n: number; diff: bool
           </div>
         )}
 
-        {task?.error && <p className="text-xs text-red-600 pb-2">{task.error}</p>}
+        {task?.error && <p className="text-xs text-[var(--diag-error-text)] pb-2">{task.error}</p>}
 
         <footer>
           <Button

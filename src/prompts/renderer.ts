@@ -20,10 +20,14 @@ import {
   type ValidationResult,
 } from './types'
 
+import {
+  TEMPLATE_TOKEN_PATTERN,
+  TEMPLATE_VARIABLE_DEFS,
+  resolveTemplateVariableKey,
+} from './variables'
+
 export const PROMPT_EXPORT_APP = 'paper-humanizer' as const
 export const PROMPT_EXPORT_SCHEMA_VERSION = '1.0.0'
-
-const TEMPLATE_TOKEN_PATTERN = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g
 
 const FALLBACKS_ZH: Record<string, string> = {
   section_type: '正文段落',
@@ -133,7 +137,8 @@ export function renderPromptTemplate(
   const locale = options.locale ?? 'zh'
   const unknownPolicy = options.unknownVariablePolicy ?? 'keep'
 
-  return template.replace(TEMPLATE_TOKEN_PATTERN, (match, key: string) => {
+  return template.replace(TEMPLATE_TOKEN_PATTERN, (match, rawKey: string) => {
+    const key = resolveTemplateVariableKey(rawKey)
     const resolved = formatVariableValue(key, variables, locale)
     if (resolved !== undefined) {
       return resolved
@@ -435,51 +440,35 @@ export function importPromptProfilesFromJson(
   return validatePromptExportPayload(parsed)
 }
 
-export const variables = [
-  'section_type',
-  'orig_count',
-  'min_count',
-  'max_count',
-  'prev_paragraph',
-  'protected_terms',
-  'banned_words',
-  'text',
-  'target',
-  'section',
-  'instruction',
-  'tolerance',
-] as const
+export const variables = TEMPLATE_VARIABLE_DEFS.map((item) => item.label)
 
 export function toCorePromptProfile(profile: PromptProfile): CorePromptProfile {
-  const defaultBanned = profile.defaultBannedWords.join(
-    profile.language === 'en' ? ', ' : '、',
-  )
   const fallbackOther =
     profile.language === 'en'
       ? `[Section: General Academic Body — Balanced Naturalization]
 Instructions:
 1. Keep the paragraph's core analytical claims and evidence intact while removing AI clichés, uniform sentence pacing, and heavy nominalizations.
-2. Vary sentence length naturally and avoid repeating the opening structure of the preceding paragraph ({{prev_paragraph}}).
-3. Keep word count (excluding [[...]]) strictly within [{{min_count}}, {{max_count}}] (original: {{orig_count}}), preserve every [[...]] placeholder verbatim in exact original order, protect {{protected_terms}}, and exclude {{banned_words}}.
+2. Vary sentence length naturally and avoid repeating the opening structure of the preceding paragraph ({{上一段内容}}).
+3. Keep word count (excluding [[...]]) strictly within [{{最少字数}}, {{最多字数}}] (original: {{原文字数}}), preserve every [[...]] placeholder verbatim in exact original order, protect {{保护词表}}, and exclude {{禁用词表}}.
 4. Output ONLY inside <rewritten>...</rewritten> with zero commentary outside the tags.`
       : profile.language === 'bilingual'
         ? `【当前章节：其他正文（保守均衡润色）】
 1. 严格遵循原文语种与原有论证顺序，仅微创消除机械衔接词、名物化拖沓表达与工整排比，拒绝为改而改。
-2. 对照上一段（{{prev_paragraph}}）避免段首句式撞车，保持客观克制的学术表达。
-3. 严控字数（不含 [[...]]）在 [{{min_count}}, {{max_count}}]（原文 {{orig_count}}），原序精确保留全部 [[...]] 占位符，保护 {{protected_terms}}，避开 {{banned_words}}。
+2. 对照上一段（{{上一段内容}}）避免段首句式撞车，保持客观克制的学术表达。
+3. 严控字数（不含 [[...]]）在 [{{最少字数}}, {{最多字数}}]（原文 {{原文字数}}），原序精确保留全部 [[...]] 占位符，保护 {{保护词表}}，避开 {{禁用词表}}。
 4. 仅输出 <rewritten>...</rewritten> 包裹的正文，标签外不输出任何解释前缀。`
         : `【当前章节：其他正文（中度去 AI 改写）】
 1. 针对非标准章节标题下的常规学术段落，保持核心论点与事实边界不变，重点打破句长均匀性、清理名物化空壳句与机械连接词。
-2. 参考上一段（{{prev_paragraph}}）错开段首起手句型，不强行补写段尾升华总结。
-3. 严控字数（不含 [[...]]）在 [{{min_count}}, {{max_count}}]（原文 {{orig_count}}），原序精确保留全部 [[...]] 占位符，保护 {{protected_terms}}，避开 {{banned_words}}。
+2. 参考上一段（{{上一段内容}}）错开段首起手句型，不强行补写段尾升华总结。
+3. 严控字数（不含 [[...]]）在 [{{最少字数}}, {{最多字数}}]（原文 {{原文字数}}），原序精确保留全部 [[...]] 占位符，保护 {{保护词表}}，避开 {{禁用词表}}。
 4. 仅输出 <rewritten>...</rewritten> 包裹的正文，标签外不输出任何解释前缀。`
 
   const skipRef =
     profile.language === 'en'
       ? `[Section: References — Locked by Default]
-Reference entries are locked by default. Only if explicitly invoked: limit edits strictly to whitespace or punctuation normalization. Never alter authors, publication years, titles, venues, DOIs, or any [[...]] placeholder, keep length within [{{min_count}}, {{max_count}}] (original: {{orig_count}}), and output ONLY inside <rewritten>...</rewritten>.`
+Reference entries are locked by default. Only if explicitly invoked: limit edits strictly to whitespace or punctuation normalization. Never alter authors, publication years, titles, venues, DOIs, or any [[...]] placeholder, keep length within [{{最少字数}}, {{最多字数}}] (original: {{原文字数}}), and output ONLY inside <rewritten>...</rewritten>.`
       : `【当前章节：参考文献（默认锁定跳过）】
-参考文献条目默认锁定不参与改写。仅在用户显式解锁并调用时：只允许做极少量的标点或空格规范化，严禁改动作者、年份、题名、期刊/出版社、卷期页码、{{protected_terms}} 或任何 [[...]] 占位符；字数保持在 [{{min_count}}, {{max_count}}]（原文 {{orig_count}}），仅在 <rewritten>...</rewritten> 内输出，不附带任何说明。`
+参考文献条目默认锁定不参与改写。仅在用户显式解锁并调用时：只允许做极少量的标点或空格规范化，严禁改动作者、年份、题名、期刊/出版社、卷期页码、{{保护词表}} 或任何 [[...]] 占位符；字数保持在 [{{最少字数}}, {{最多字数}}]（原文 {{原文字数}}），仅在 <rewritten>...</rewritten> 内输出，不附带任何说明。`
 
   const coreSections = {} as Record<CoreSection, string>
   for (const sec of CORE_SECTIONS) {
@@ -496,10 +485,7 @@ Reference entries are locked by default. Only if explicitly invoked: limit edits
 
   return {
     name: profile.name,
-    global: profile.globalSystemPrompt.replace(
-      /\{\{\s*banned_words\s*\}\}/g,
-      defaultBanned || FALLBACKS_ZH.banned_words,
-    ),
+    global: profile.globalSystemPrompt,
     sections: coreSections,
   }
 }
@@ -534,7 +520,12 @@ export function render(
   const max = Math.max(min, Math.round(orig * (1 + tol / 100)))
 
   const sectionRule = profile.sections[input.section] ?? ''
-  const combinedTemplate = `${profile.global}\n\n${sectionRule}\n\n【执行指令】{{instruction}}\n【待处理正文】\n{{text}}`
+  const combinedTemplate = `${profile.global}\n\n${sectionRule}\n\n【执行指令】{{微调要求}}\n【待处理正文】\n{{待改写原文}}`
+
+  const builtinMatch = BUILTIN_PROMPT_PROFILES.find((item) => item.name === profile.name)
+  const builtinBanned = builtinMatch
+    ? builtinMatch.defaultBannedWords.join(builtinMatch.language === 'en' ? ', ' : '、')
+    : undefined
 
   const map: Record<string, string> = {
     text: input.text,
@@ -554,13 +545,15 @@ export function render(
       formatListValue(input.protected_terms, 'zh') ??
       FALLBACKS_ZH.protected_terms,
     banned_words:
-      formatListValue(input.banned_words, 'zh') ?? FALLBACKS_ZH.banned_words,
+      formatListValue(input.banned_words, 'zh') ??
+      builtinBanned ??
+      FALLBACKS_ZH.banned_words,
   }
 
-  return combinedTemplate.replace(
-    TEMPLATE_TOKEN_PATTERN,
-    (match, key: string) => (key in map ? map[key] : match),
-  )
+  return combinedTemplate.replace(TEMPLATE_TOKEN_PATTERN, (match, rawKey: string) => {
+    const key = resolveTemplateVariableKey(rawKey)
+    return key in map ? map[key] : match
+  })
 }
 
 /**

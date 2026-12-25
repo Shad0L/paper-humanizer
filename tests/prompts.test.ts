@@ -30,20 +30,20 @@ describe('prompts module', () => {
 
     for (const profile of BUILTIN_PROMPT_PROFILES) {
       expect(profile.defaultBannedWords.length).toBeGreaterThan(10)
-      expect(profile.globalSystemPrompt).toContain('{{orig_count}}')
-      expect(profile.globalSystemPrompt).toContain('{{min_count}}')
-      expect(profile.globalSystemPrompt).toContain('{{max_count}}')
+      expect(profile.globalSystemPrompt).toContain('{{原文字数}}')
+      expect(profile.globalSystemPrompt).toContain('{{最少字数}}')
+      expect(profile.globalSystemPrompt).toContain('{{最多字数}}')
       expect(profile.globalSystemPrompt).toContain('<rewritten>')
       expect(profile.globalSystemPrompt).toContain('[[...]]')
-      expect(profile.globalSystemPrompt).toContain('{{protected_terms}}')
-      expect(profile.globalSystemPrompt).toContain('{{banned_words}}')
+      expect(profile.globalSystemPrompt).toContain('{{保护词表}}')
+      expect(profile.globalSystemPrompt).toContain('{{禁用词表}}')
 
       for (const sec of REWRITABLE_SECTION_KEYS) {
         const prompt = profile.sectionPrompts[sec]
         expect(prompt.length).toBeGreaterThan(100)
-        expect(prompt).toContain('{{orig_count}}')
-        expect(prompt).toContain('{{min_count}}')
-        expect(prompt).toContain('{{max_count}}')
+        expect(prompt).toContain('{{原文字数}}')
+        expect(prompt).toContain('{{最少字数}}')
+        expect(prompt).toContain('{{最多字数}}')
         expect(prompt).toContain('<rewritten>')
         expect(prompt).toContain('[[')
       }
@@ -111,9 +111,9 @@ describe('prompts module', () => {
 
   it('covers repair, quick actions, and second-pass audit templates', () => {
     for (const tpl of Object.values(REPAIR_PROMPTS)) {
-      expect(tpl).toContain('{{orig_count}}')
-      expect(tpl).toContain('{{min_count}}')
-      expect(tpl).toContain('{{max_count}}')
+      expect(tpl).toContain('{{原文字数}}')
+      expect(tpl).toContain('{{最少字数}}')
+      expect(tpl).toContain('{{最多字数}}')
       expect(tpl).toContain('<rewritten>')
     }
     expect(REPAIR_PROMPTS.fixMissingPlaceholders).toContain(
@@ -127,14 +127,14 @@ describe('prompts module', () => {
       'reframe_angle',
     ])
     for (const action of Object.values(QUICK_ACTION_PROMPTS)) {
-      expect(action.promptTemplate).toContain('{{orig_count}}')
-      expect(action.promptTemplate).toContain('{{min_count}}')
-      expect(action.promptTemplate).toContain('{{max_count}}')
+      expect(action.promptTemplate).toContain('{{原文字数}}')
+      expect(action.promptTemplate).toContain('{{最少字数}}')
+      expect(action.promptTemplate).toContain('{{最多字数}}')
       expect(action.promptTemplate).toContain('<rewritten>')
     }
 
-    expect(SECOND_PASS_AUDIT_PROMPT).toContain('{{prev_paragraph}}')
-    expect(SECOND_PASS_AUDIT_PROMPT).toContain('{{orig_count}}')
+    expect(SECOND_PASS_AUDIT_PROMPT).toContain('{{上一段内容}}')
+    expect(SECOND_PASS_AUDIT_PROMPT).toContain('{{原文字数}}')
     expect(SECOND_PASS_AUDIT_PROMPT).toContain('<rewritten>')
   })
 

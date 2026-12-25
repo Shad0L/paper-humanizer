@@ -32,7 +32,12 @@ import { fetchModels, getCachedModels } from '../core/llm/models'
 import { buildRewritePrompt } from '../core/llm/scheduler'
 import { download } from '../core/exporter'
 import { insertAtCursor } from '../core/workflow'
-import { profiles, variables, importProfile, QUICK_TWEAK_INSTRUCTIONS } from '../prompts'
+import {
+  profiles,
+  TEMPLATE_VARIABLE_DEFS,
+  importProfile,
+  QUICK_TWEAK_INSTRUCTIONS,
+} from '../prompts'
 import { Modal } from './ui/dialog'
 import { Button } from './ui/button'
 import { Combobox } from './ui/combobox'
@@ -524,16 +529,22 @@ export function SettingsPanel({
           <div>
             <p className="hint mb-1.5">{COPY.settings.promptChipsHint}</p>
             <div className="flex flex-wrap gap-1.5">
-              {variables.map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  className="var-chip"
-                  onClick={() => insertVariable(v)}
-                >
-                  {`{{${v}}}`}
-                </button>
-              ))}
+              {TEMPLATE_VARIABLE_DEFS.map((item) => {
+                const tooltip = `${item.description}（${COPY.settings.promptChipExamplePrefix}${item.example}）`
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className="var-chip"
+                    title={tooltip}
+                    data-tooltip={tooltip}
+                    data-variable={item.label}
+                    onClick={() => insertVariable(item.label)}
+                  >
+                    {item.label}
+                  </button>
+                )
+              })}
             </div>
           </div>
           <div className="flex flex-wrap gap-2 pt-1">

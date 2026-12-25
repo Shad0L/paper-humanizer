@@ -44,6 +44,17 @@ export {
 } from './repair'
 
 export {
+  TEMPLATE_VARIABLE_DEFS,
+  LEGACY_TO_NATURAL_VARIABLE,
+  NATURAL_TO_LEGACY_VARIABLE,
+  TEMPLATE_TOKEN_PATTERN,
+  resolveTemplateVariableKey,
+  type LegacyTemplateVariable,
+  type NaturalTemplateVariable,
+  type TemplateVariableMeta,
+} from './variables'
+
+export {
   PROMPT_EXPORT_APP,
   PROMPT_EXPORT_SCHEMA_VERSION,
   renderPromptTemplate,

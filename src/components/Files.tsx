@@ -39,9 +39,11 @@ export async function importFile(file: File) {
 export function Files({
   close,
   mode,
+  onOpened,
 }: {
   close: () => void
   mode: 'export' | 'library' | 'import' | 'paste'
+  onOpened?: () => void
 }) {
   const { doc, settings } = useDesk()
   const [tab, setTab] = useState(mode === 'library' ? 2 : mode === 'paste' ? 1 : 0)
@@ -59,11 +61,12 @@ export function Files({
         .catch((e) => setError(errorMessage(e)))
   }, [tab])
 
-  async function perform(fn: () => Promise<void>) {
+  async function perform(fn: () => Promise<void>, notifiesOpen = false) {
     setBusy(true)
     setError('')
     try {
       await fn()
+      if (notifiesOpen) onOpened?.()
       close()
     } catch (e) {
       setError(errorMessage(e))
@@ -73,7 +76,7 @@ export function Files({
   }
 
   function read(file?: File) {
-    if (file) void perform(() => importFile(file))
+    if (file) void perform(() => importFile(file), true)
   }
 
   const formats = [
@@ -148,7 +151,7 @@ export function Files({
                 size="sm"
                 variant={doc.id === SAMPLE_DOC_IDS.zh ? 'secondary' : 'outline'}
                 disabled={busy}
-                onClick={() => perform(() => loadSample('zh'))}
+                onClick={() => perform(() => loadSample('zh'), true)}
               >
                 {doc.id === SAMPLE_DOC_IDS.zh ? COPY.samples.resetZh : COPY.samples.loadZh}
               </Button>
@@ -157,7 +160,7 @@ export function Files({
                 size="sm"
                 variant={doc.id === SAMPLE_DOC_IDS.en ? 'secondary' : 'outline'}
                 disabled={busy}
-                onClick={() => perform(() => loadSample('en'))}
+                onClick={() => perform(() => loadSample('en'), true)}
               >
                 {doc.id === SAMPLE_DOC_IDS.en ? COPY.samples.resetEn : COPY.samples.loadEn}
               </Button>
@@ -219,8 +222,10 @@ export function Files({
               <Button
                 disabled={!text.trim() || busy}
                 onClick={() =>
-                  perform(() =>
-                    openDocument(parseText(text, 'paste', derivePasteTitle(pasteTitle, text))),
+                  perform(
+                    () =>
+                      openDocument(parseText(text, 'paste', derivePasteTitle(pasteTitle, text))),
+                    true,
                   )
                 }
               >
@@ -239,7 +244,7 @@ export function Files({
           ) : (
             list.map(({ doc: d, sizeBytes }) => (
               <div className="flex gap-2 items-center" key={d.id}>
-                <button className="file-row grow" onClick={() => perform(() => load(d.id))}>
+                <button className="file-row grow" onClick={() => perform(() => load(d.id), true)}>
                   <FileText />
                   <span>
                     {d.name}
@@ -273,7 +278,7 @@ export function Files({
       )}
       {busy && <p>处理中…</p>}
       {error && (
-        <p role="alert" className="text-red-600">
+        <p role="alert" className="text-[var(--diag-error-text)]">
           {error}
         </p>
       )}

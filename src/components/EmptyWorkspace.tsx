@@ -1,7 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
+  ArrowRight,
   BookOpen,
   ClipboardPaste,
+  Clock,
+  FileText,
   FlaskConical,
   FolderOpen,
   Github,
@@ -12,9 +15,18 @@ import {
 } from 'lucide-react'
 import { COPY } from '../config/copy'
 import { EXTERNAL_LINKS } from '../config/links'
-import { errorMessage, loadSample } from '../store'
+import { formatBytes } from '../core/workflow'
+import type { DocumentAST } from '../core/types'
+import {
+  errorMessage,
+  libraryWithMeta,
+  load,
+  loadSample,
+  type LibraryEntry,
+} from '../store'
 import { Files, importFile } from './Files'
 import { SettingsPanel } from './Settings'
+import { ThemeToggle } from './ThemeToggle'
 import { Button } from './ui/button'
 
 function PaperIcon() {
@@ -27,7 +39,11 @@ function PaperIcon() {
           stroke="#acb9fc"
         />
         <g transform="rotate(7 79 61)">
-          <path d="M52 13h39l19 19v61q0 6-6 6H52q-6 0-6-6V19q0-6 6-6Z" fill="white" stroke="#6174ee" />
+          <path
+            d="M52 13h39l19 19v61q0 6-6 6H52q-6 0-6-6V19q0-6 6-6Z"
+            fill="white"
+            stroke="#6174ee"
+          />
           <path d="M91 13v14q0 5 5 5h14" fill="#e2e8ff" stroke="#6174ee" />
           <path d="M60 38h18" stroke="#6475ec" strokeWidth="4" />
           <path d="M60 52h36M60 63h36M60 74h21" stroke="#c0cbf7" strokeWidth="3" />
@@ -40,13 +56,38 @@ function PaperIcon() {
   )
 }
 
-export function EmptyWorkspace({ notice }: { notice: string }) {
+export function EmptyWorkspace({
+  notice,
+  activeDoc,
+  onResumeActive,
+  onEnteredWorkspace,
+}: {
+  notice: string
+  activeDoc?: DocumentAST
+  onResumeActive?: () => void
+  onEnteredWorkspace?: () => void
+}) {
   const input = useRef<HTMLInputElement>(null)
   const [panel, open] = useState<'settings' | 'library' | 'paste' | ''>('')
   const [dragging, setDragging] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [recentDocs, setRecentDocs] = useState<LibraryEntry[]>([])
   const close = () => open('')
+
+  useEffect(() => {
+    let active = true
+    libraryWithMeta()
+      .then((items) => {
+        if (active) setRecentDocs(items)
+      })
+      .catch(() => {
+        if (active) setRecentDocs([])
+      })
+    return () => {
+      active = false
+    }
+  }, [panel, activeDoc?.id])
 
   async function read(file?: File) {
     if (!file || busy) return
@@ -54,6 +95,7 @@ export function EmptyWorkspace({ notice }: { notice: string }) {
     setError('')
     try {
       await importFile(file)
+      onEnteredWorkspace?.()
     } catch (e) {
       setError(errorMessage(e))
     } finally {
@@ -61,18 +103,40 @@ export function EmptyWorkspace({ notice }: { notice: string }) {
     }
   }
 
-  async function openSample() {
+  async function openSample(lang: 'zh' | 'en') {
     if (busy) return
     setBusy(true)
     setError('')
     try {
-      await loadSample('zh')
+      await loadSample(lang)
+      onEnteredWorkspace?.()
     } catch (e) {
       setError(errorMessage(e))
     } finally {
       setBusy(false)
     }
   }
+
+  async function openRecent(id: string) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await load(id)
+      onEnteredWorkspace?.()
+    } catch (e) {
+      setError(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const activeRewrittenCount = activeDoc
+    ? activeDoc.blocks.filter((b) => !b.locked && b.versions.length > 0).length
+    : 0
+  const activeRewritableCount = activeDoc
+    ? activeDoc.blocks.filter((b) => !b.locked).length
+    : 0
 
   return (
     <div className="app welcome">
@@ -102,6 +166,7 @@ export function EmptyWorkspace({ notice }: { notice: string }) {
             <FolderOpen />
             本地文档
           </Button>
+          <ThemeToggle />
           <Button
             size="icon"
             variant="ghost"
@@ -113,7 +178,29 @@ export function EmptyWorkspace({ notice }: { notice: string }) {
           </Button>
         </div>
       </header>
-      <main className="items-center justify-center px-4 py-10">
+      <main className="home-main">
+        {activeDoc && activeDoc.id && onResumeActive && (
+          <section className="home-session-card" aria-label={COPY.home.continueSessionTitle}>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold text-primary">
+                {COPY.home.continueSessionTitle}
+              </div>
+              <div className="mt-0.5 flex items-center gap-2 text-sm font-semibold text-ink">
+                <FileText className="size-4! text-primary" />
+                <span className="truncate">{activeDoc.name}</span>
+              </div>
+              <div className="mt-0.5 text-xs text-muted">
+                {activeDoc.blocks.length} 段 · {COPY.home.continueSessionRewrittenPrefix}{' '}
+                {activeRewrittenCount} / {activeRewritableCount} 段
+              </div>
+            </div>
+            <Button type="button" onClick={onResumeActive} disabled={busy}>
+              {COPY.home.continueSessionAction}
+              <ArrowRight />
+            </Button>
+          </section>
+        )}
+
         <section
           className="import-zone"
           data-dragging={dragging}
@@ -123,7 +210,8 @@ export function EmptyWorkspace({ notice }: { notice: string }) {
             if (!busy) setDragging(true)
           }}
           onDragLeave={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+              setDragging(false)
           }}
           onDrop={(event) => {
             event.preventDefault()
@@ -133,7 +221,7 @@ export function EmptyWorkspace({ notice }: { notice: string }) {
         >
           <PaperIcon />
           <h1>{busy ? '正在解析文档…' : dragging ? '松开即可导入文档' : '导入论文，开始改写'}</h1>
-          <p className="text-muted">将文档拖到这里，或选择下方的导入方式</p>
+          <p className="home-tagline">{COPY.home.tagline}</p>
           <input
             ref={input}
             hidden
@@ -144,45 +232,104 @@ export function EmptyWorkspace({ notice }: { notice: string }) {
               event.target.value = ''
             }}
           />
-          <div className="mt-7 flex flex-wrap justify-center gap-3">
-            <Button className="h-11 px-5 sm:px-7" disabled={busy} onClick={() => input.current?.click()}>
-              {busy ? <LoaderCircle className="animate-spin" /> : <Upload />}上传文档
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Button
+              className="h-11 px-5 sm:px-6"
+              disabled={busy}
+              onClick={() => input.current?.click()}
+            >
+              {busy ? <LoaderCircle className="animate-spin" /> : <Upload />}
+              {COPY.home.uploadButton}
             </Button>
             <Button
-              className="h-11 px-5 sm:px-7"
+              className="h-11 px-5 sm:px-6"
               variant="outline"
               disabled={busy}
               onClick={() => open('paste')}
             >
               <ClipboardPaste />
-              粘贴文本
+              {COPY.home.pasteButton}
             </Button>
             <Button
-              className="h-11 px-5 sm:px-7"
+              className="h-11 px-4 sm:px-5"
               variant="secondary"
               disabled={busy}
-              onClick={() => void openSample()}
+              onClick={() => void openSample('zh')}
             >
               <FlaskConical />
-              {COPY.samples.welcomeTrySample}
+              {COPY.home.trySampleZh}
+            </Button>
+            <Button
+              className="h-11 px-4 sm:px-5"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => void openSample('en')}
+            >
+              <FlaskConical />
+              {COPY.home.trySampleEn}
             </Button>
           </div>
-          <p className="mt-5 text-xs tracking-wide text-muted">支持 DOCX、PDF、Markdown 和 TXT</p>
+          <p className="mt-4 text-xs tracking-wide text-muted">{COPY.home.uploadDesc}</p>
           {(error || notice) && (
-            <p className="mt-4 text-sm text-red-600" role="alert">
+            <p className="mt-4 text-sm text-[var(--diag-error-text)]" role="alert">
               {error || notice}
             </p>
           )}
         </section>
-        <p className="mt-6 flex items-start gap-2 text-xs leading-5 text-muted">
-          <ShieldCheck className="mt-px text-emerald-600" />
-          文档仅在本地浏览器解析与保存，仅在你主动调用模型时向所选服务商发送文本。
+
+        {recentDocs.length > 0 && (
+          <section className="home-recent-section" aria-label={COPY.home.recentDocsTitle}>
+            <div className="home-recent-header">
+              <h2>
+                <Clock className="size-4! text-primary" />
+                {COPY.home.recentDocsTitle}
+              </h2>
+              <Button
+                type="button"
+                variant="ghost"
+                size="tiny"
+                onClick={() => open('library')}
+                disabled={busy}
+              >
+                {COPY.home.recentDocsManage}
+              </Button>
+            </div>
+            <div className="home-recent-list">
+              {recentDocs.slice(0, 6).map(({ doc: d, sizeBytes }) => {
+                const rewritten = d.blocks.filter((b) => !b.locked && b.versions.length > 0).length
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    className="home-recent-item"
+                    disabled={busy}
+                    onClick={() => void openRecent(d.id)}
+                  >
+                    <FileText className="size-5!" />
+                    <span className="min-w-0 flex-1">
+                      <strong>{d.name}</strong>
+                      <small>
+                        {d.blocks.length} 段 · {COPY.home.continueSessionRewrittenPrefix}{' '}
+                        {rewritten} 段 · {formatBytes(sizeBytes)}
+                      </small>
+                    </span>
+                    <ArrowRight className="size-4! text-muted" />
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        )}
+
+        <p className="flex items-start gap-2 text-xs leading-5 text-muted">
+          <ShieldCheck className="mt-px text-emerald-500" />
+          {COPY.home.privacyNote}
         </p>
       </main>
       {panel === 'settings' ? (
         <SettingsPanel route="rewrite" close={close} />
       ) : (
-        panel && <Files mode={panel} close={close} />
+        panel && <Files mode={panel} close={close} onOpened={onEnteredWorkspace} />
       )}
     </div>
   )
