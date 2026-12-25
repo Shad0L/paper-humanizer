@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env*
+*.docx
+*.pdf
+*.log
+.vite/
+coverage/
+.tmp/
+.pnpm-store/
+*.tsbuildinfo
+.DS_Store
+public/cmaps/
+paper-humanizer-source.zip
+paper-humanizer-pages.zip
