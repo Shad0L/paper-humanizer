@@ -30,6 +30,7 @@ import { compare, count } from '../core/length-guard'
 import { mask } from '../core/mask'
 import { useDesk, modify, start, pause, clearQueue, structure, notify } from '../store'
 import { Files } from './Files'
+import { EmptyWorkspace } from './EmptyWorkspace'
 import { SettingsPanel } from './Settings'
 import { Paragraph, type Run } from './Paragraph'
 import { Button } from './ui/button'
@@ -95,6 +96,9 @@ export function App() {
     viewport.current?.scrollTo(0, 0)
     activate(0)
     expand([0])
+    show(false)
+    editOutline('')
+    open('')
   }, [doc.id])
   useEffect(() => {
     if (notice) {
@@ -103,6 +107,7 @@ export function App() {
     }
   }, [notice])
   if (!ready) return <div className="grid h-dvh place-items-center">正在读取本地工作区…</div>
+  if (!doc.id) return <EmptyWorkspace notice={notice} />
   function ensure(role: 'structure' | 'rewrite') {
     const c = routes[role]
     if (c.baseUrl && c.model && (c.apiKey || c.provider === 'Custom')) return true
@@ -146,7 +151,6 @@ export function App() {
         <button className="document" onClick={() => open('library')} disabled={frozen}>
           <FileText />
           <span className="truncate">{doc.name}</span>
-          {doc.id === 'demo' && <em>示例</em>}
           <ChevronDown />
         </button>
         <div className="head-actions">

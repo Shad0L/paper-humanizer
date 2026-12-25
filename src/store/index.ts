@@ -4,7 +4,6 @@ import { preset } from '../core/llm/reasoning'
 import { classify, rewrite, schedule } from '../core/llm/scheduler'
 import { profiles } from '../prompts'
 import type { DocumentAST, Block, Settings, RewriteTask } from '../core/types'
-import { demo } from './demo'
 interface Snapshot {
   doc: DocumentAST
   tasks: RewriteTask[]
@@ -32,10 +31,20 @@ const defaults: Settings = {
   concurrency: 2,
   prompt: profiles[0],
 }
+// The empty view has no document key and is never stored in the library.
+function emptyWorkspace(): Snapshot {
+  return { doc: { id: '', name: '', source: 'paste', blocks: [] }, tasks: [] }
+}
+const legacyDemoId = 'demo'
+function inLibrary({ doc }: Snapshot) {
+  return (
+    doc.id !== legacyDemoId ||
+    doc.blocks.some((block) => block.versions.some((version) => version.label !== '示例改写'))
+  )
+}
 export const useDesk = create<State>(() => ({
-  doc: demo(),
+  ...emptyWorkspace(),
   settings: defaults,
-  tasks: [],
   status: 'idle',
   thoughts: {},
   progress: {},
@@ -57,8 +66,14 @@ useDesk.subscribe((s, old) => {
   const current = ++revision
   set({ saved: false })
   db.transaction('rw', db.sessions, db.prefs, async () => {
-    if (s.doc !== old.doc || s.tasks !== old.tasks) await db.sessions.put({ doc: s.doc, tasks: s.tasks })
-    await db.prefs.put(s.doc.id, 'current')
+    if (s.doc !== old.doc || s.tasks !== old.tasks) {
+      if (s.doc.id) {
+        await db.sessions.put({ doc: s.doc, tasks: s.tasks })
+        await db.prefs.put(s.doc.id, 'current')
+      } else {
+        await db.prefs.delete('current')
+      }
+    }
     if (s.settings !== old.settings) await db.prefs.put(s.settings, 'settings')
   })
     .then(() => {
@@ -80,9 +95,9 @@ export async function init() {
   try {
     const settings = (await db.prefs.get('settings')) as Settings | undefined
     const current = (await db.prefs.get('current')) as string | undefined
-    const snapshot = current ? await db.sessions.get(current) : undefined
+    const snapshot = current && current !== legacyDemoId ? await db.sessions.get(current) : undefined
     set({
-      ...recover(snapshot ?? { doc: demo(), tasks: [] }),
+      ...recover(snapshot ?? emptyWorkspace()),
       settings: settings ?? defaults,
       ready: true,
     })
@@ -96,18 +111,18 @@ export async function openDocument(doc: DocumentAST, data?: ArrayBuffer) {
 }
 export const sourceData = (id: string) => db.sources.get(id)
 export async function library() {
-  return (await db.sessions.toArray()).map((s) => s.doc)
+  return (await db.sessions.toArray()).filter(inLibrary).map((s) => s.doc)
 }
 export async function load(id: string) {
   const snapshot = await db.sessions.get(id)
-  if (snapshot) set(recover(snapshot))
+  if (snapshot && inLibrary(snapshot)) set(recover(snapshot))
 }
 export async function remove(id: string) {
   await db.transaction('rw', db.sources, db.sessions, async () => {
     await db.sources.delete(id)
     await db.sessions.delete(id)
   })
-  if (get().doc.id === id) await openDocument(demo())
+  if (get().doc.id === id) set(recover(emptyWorkspace()))
 }
 export function modify(ids: string[], patch: Partial<Block>) {
   const { doc } = get()

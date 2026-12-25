@@ -4,8 +4,6 @@ import { mask } from '../src/core/mask'
 import { parseText } from '../src/core/parser'
 import { importProfile, profiles, render } from '../src/prompts'
 import { report } from '../src/core/exporter'
-import { demo } from '../src/store/demo'
-import { chosen } from '../src/core/types'
 
 it('counts mixed scripts, Chinese punctuation, numbers and adjacent placeholders', () => {
   expect(count('中文，Hello world 1234.56！[[CITE_1]]')).toBe(7)
@@ -77,7 +75,4 @@ it('escapes document text and titles in standalone HTML', () => {
   const html = report(parseText('<script>', 'txt', '<img>'))
   expect(html).not.toMatch(/<script>|<img>/)
   expect(html).toContain('&lt;script&gt;')
-})
-it('demo edits respect protection invariants', () => {
-  for (const b of demo().blocks) mask(b.original).validate(chosen(b))
 })

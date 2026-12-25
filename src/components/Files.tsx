@@ -16,9 +16,20 @@ import { parseFile, parseText } from '../core/parser'
 import { exportDoc } from '../core/exporter'
 import { openDocument, library, load, remove, sourceData, useDesk, errorMessage } from '../store'
 import type { DocumentAST } from '../core/types'
-export function Files({ close, mode }: { close: () => void; mode: 'export' | 'library' | 'import' }) {
+export async function importFile(file: File) {
+  const { doc, data } = await parseFile(file)
+  await openDocument(doc, data)
+}
+
+export function Files({
+  close,
+  mode,
+}: {
+  close: () => void
+  mode: 'export' | 'library' | 'import' | 'paste'
+}) {
   const { doc, settings } = useDesk()
-  const [tab, setTab] = useState(mode === 'library' ? 2 : 0)
+  const [tab, setTab] = useState(mode === 'library' ? 2 : mode === 'paste' ? 1 : 0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [text, setText] = useState('')
@@ -42,11 +53,7 @@ export function Files({ close, mode }: { close: () => void; mode: 'export' | 'li
     }
   }
   function read(file?: File) {
-    if (file)
-      void perform(async () => {
-        const { doc, data } = await parseFile(file)
-        await openDocument(doc, data)
-      })
+    if (file) void perform(() => importFile(file))
   }
   const formats = [
     ['docx', 'Word 原格式', '保留原文档格式与对象', FileText],
@@ -135,6 +142,7 @@ export function Files({ close, mode }: { close: () => void; mode: 'export' | 'li
           ) : tab === 1 ? (
             <>
               <textarea
+                autoFocus
                 aria-label="粘贴文本"
                 rows={9}
                 value={text}
@@ -150,6 +158,10 @@ export function Files({ close, mode }: { close: () => void; mode: 'export' | 'li
                 导入工作台
               </Button>
             </>
+          ) : !list.length ? (
+            <p className="py-6 text-center text-muted">
+              还没有本地文档。上传文件或粘贴文本后，文档会保存在这里。
+            </p>
           ) : (
             list.map((d) => (
               <div className="flex gap-2 items-center" key={d.id}>
@@ -158,7 +170,6 @@ export function Files({ close, mode }: { close: () => void; mode: 'export' | 'li
                   <span>
                     {d.name}
                     <small>
-                      {d.id === 'demo' ? '示例 · ' : ''}
                       {d.blocks.length} 段{d.id === doc.id ? ' · 当前文档' : ''}
                     </small>
                   </span>

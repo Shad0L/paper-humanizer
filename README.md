@@ -73,7 +73,7 @@
 
 ### 方式 A：在线直接体验（无需安装）
 
-直接打开 GitHub Pages 托管地址即可使用，无需克隆仓库或安装依赖（内置示例论文可用于体验流程）：
+首次打开工作台时，点击「上传文档」或将 DOCX、PDF、Markdown、TXT 文件拖入导入区，也可以点击「粘贴文本」直接输入正文。再次打开时，工作台会恢复上次使用的文档。点击「本地文档」可打开此浏览器中保存的其他文档。
 
 - **在线地址**：[https://shad0l.github.io/paper-humanizer/](https://shad0l.github.io/paper-humanizer/)
 

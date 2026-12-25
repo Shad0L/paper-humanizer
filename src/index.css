@@ -117,15 +117,57 @@ input[type='checkbox'] {
 .document svg {
   color: var(--color-muted);
 }
-.document em {
-  font-size: 11px;
-  font-style: normal;
-  font-weight: 500;
-  color: var(--color-primary);
-  background: var(--color-soft);
-  padding: 2px 7px;
-  border-radius: 5px;
-  flex: none;
+.welcome {
+  overflow: auto;
+  background: radial-gradient(ellipse at 50% 40%, #edf1ff, #f7f9fc 72%);
+}
+.welcome .top {
+  height: clamp(58px, 9vh, 68px);
+  padding: 0 var(--space);
+  gap: 4px;
+}
+.welcome .brand {
+  padding: 0;
+  border: 0;
+  width: auto;
+}
+.import-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  width: min(660px, 100%);
+  border: 1.5px dashed #b5c1ed;
+  border-radius: 22px;
+  padding: clamp(32px, 7vh, 64px) 14px;
+  background: #fff;
+  box-shadow: 0 12px 50px #39468a08;
+}
+.import-zone[data-dragging='true'] {
+  background: #f2f5ff;
+  border-color: var(--color-primary);
+}
+.import-zone > svg {
+  width: 152px;
+  height: 118px;
+}
+.import-zone h1 {
+  margin: 22px 0 10px;
+  font-weight: 650;
+  font-size: clamp(22px, 4vw, 28px);
+}
+@media (max-width: 370px) {
+  .welcome .brand {
+    gap: 5px;
+    font-size: 15px;
+  }
+  .welcome .top button {
+    padding-inline: 4px;
+    gap: 4px;
+  }
+  .import-zone button {
+    padding-inline: 12px;
+  }
 }
 .head-actions {
   gap: 10px;
