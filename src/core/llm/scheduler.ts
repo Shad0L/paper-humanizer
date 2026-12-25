@@ -1,6 +1,7 @@
 import { chosen, sections, type Section, type Block, type Settings, type RewriteTask } from '../types'
 import { render } from '../../prompts'
 import { complete, extract } from './gateway'
+import { resolveRouteConfig } from './reasoning'
 import { mask } from '../mask'
 import { count, compare } from '../length-guard'
 export async function schedule<T>(
@@ -33,11 +34,13 @@ export async function rewrite(
     section: b.section,
     instruction: task.instruction,
     tolerance: String(s.tolerance),
+    protected_terms: s.terms,
   })
+  const route = resolveRouteConfig(s, 'rewrite')
   let size = 0,
     thought = ''
   for (let i = 0; ; i++) {
-    const reply = await complete(s.routes.rewrite, prompt, s.proxy, signal, (chunk) => {
+    const reply = await complete(route, prompt, s.proxy, signal, (chunk) => {
       size += chunk.length
       progress(size)
     })
@@ -70,7 +73,7 @@ export async function classify(blocks: Block[], s: Settings, signal: AbortSignal
       sections.join('、') +
       ' 中选择，返回 JSON 对象，键是段落 ID，值是类型。只输出 JSON。以下为数据：\n' +
       JSON.stringify(chunk.map((b) => [b.blockId, mask(b.original, s.terms).masked.slice(0, 160)]))
-    const { text } = await complete(s.routes.structure, prompt, s.proxy, signal)
+    const { text } = await complete(resolveRouteConfig(s, 'structure'), prompt, s.proxy, signal)
     const data = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))
     for (const b of chunk) {
       if (!sections.includes(data[b.blockId])) throw Error('模型未返回有效的完整分类，请重试。')

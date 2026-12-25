@@ -456,10 +456,30 @@ export function toCorePromptProfile(profile: PromptProfile): CorePromptProfile {
   )
   const fallbackOther =
     profile.language === 'en'
-      ? profile.sectionPrompts.introduction
-      : '【当前章节：常规学术正文】保持学术准确与自然人类语感，严控字数在 [{{min_count}}, {{max_count}}]（原文 {{orig_count}}），原序保留全部 [[...]] 占位符，保护 {{protected_terms}}，避开 {{banned_words}}，仅输出 <rewritten>...</rewritten>。'
+      ? `[Section: General Academic Body — Balanced Naturalization]
+Instructions:
+1. Keep the paragraph's core analytical claims and evidence intact while removing AI clichés, uniform sentence pacing, and heavy nominalizations.
+2. Vary sentence length naturally and avoid repeating the opening structure of the preceding paragraph ({{prev_paragraph}}).
+3. Keep word count (excluding [[...]]) strictly within [{{min_count}}, {{max_count}}] (original: {{orig_count}}), preserve every [[...]] placeholder verbatim in exact original order, protect {{protected_terms}}, and exclude {{banned_words}}.
+4. Output ONLY inside <rewritten>...</rewritten> with zero commentary outside the tags.`
+      : profile.language === 'bilingual'
+        ? `【当前章节：其他正文（保守均衡润色）】
+1. 严格遵循原文语种与原有论证顺序，仅微创消除机械衔接词、名物化拖沓表达与工整排比，拒绝为改而改。
+2. 对照上一段（{{prev_paragraph}}）避免段首句式撞车，保持客观克制的学术表达。
+3. 严控字数（不含 [[...]]）在 [{{min_count}}, {{max_count}}]（原文 {{orig_count}}），原序精确保留全部 [[...]] 占位符，保护 {{protected_terms}}，避开 {{banned_words}}。
+4. 仅输出 <rewritten>...</rewritten> 包裹的正文，标签外不输出任何解释前缀。`
+        : `【当前章节：其他正文（中度去 AI 改写）】
+1. 针对非标准章节标题下的常规学术段落，保持核心论点与事实边界不变，重点打破句长均匀性、清理名物化空壳句与机械连接词。
+2. 参考上一段（{{prev_paragraph}}）错开段首起手句型，不强行补写段尾升华总结。
+3. 严控字数（不含 [[...]]）在 [{{min_count}}, {{max_count}}]（原文 {{orig_count}}），原序精确保留全部 [[...]] 占位符，保护 {{protected_terms}}，避开 {{banned_words}}。
+4. 仅输出 <rewritten>...</rewritten> 包裹的正文，标签外不输出任何解释前缀。`
+
   const skipRef =
-    '参考文献段落默认锁定跳过；如被显式要求处理，仅允许做格式与标点清理，严禁改动作者、年份、题名或任何 [[...]] 占位符，输出 <rewritten>...</rewritten>。'
+    profile.language === 'en'
+      ? `[Section: References — Locked by Default]
+Reference entries are locked by default. Only if explicitly invoked: limit edits strictly to whitespace or punctuation normalization. Never alter authors, publication years, titles, venues, DOIs, or any [[...]] placeholder, keep length within [{{min_count}}, {{max_count}}] (original: {{orig_count}}), and output ONLY inside <rewritten>...</rewritten>.`
+      : `【当前章节：参考文献（默认锁定跳过）】
+参考文献条目默认锁定不参与改写。仅在用户显式解锁并调用时：只允许做极少量的标点或空格规范化，严禁改动作者、年份、题名、期刊/出版社、卷期页码、{{protected_terms}} 或任何 [[...]] 占位符；字数保持在 [{{min_count}}, {{max_count}}]（原文 {{orig_count}}），仅在 <rewritten>...</rewritten> 内输出，不附带任何说明。`
 
   const coreSections = {} as Record<CoreSection, string>
   for (const sec of CORE_SECTIONS) {

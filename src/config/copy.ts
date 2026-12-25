@@ -1,0 +1,108 @@
+export const COPY = {
+  links: {
+    githubLabel: 'GitHub',
+    githubTitle: 'GitHub 仓库',
+    docsLabel: '使用文档',
+    docsTitle: '查看使用文档',
+    corsGuideLabel: '部署指南',
+    corsGuideTitle: '查看 CORS 代理部署指南',
+  },
+  settings: {
+    reuseStructureLabel: '复用核心改写模型配置',
+    reuseStructureHint:
+      '开启后，结构识别将自动沿用核心改写模型的服务商、Base URL、API Key、Model ID 与推理等级；如需单独指定轻量模型，取消勾选即可。',
+    reuseSummaryTitle: '当前复用配置',
+    reuseSummaryNoKey: '未填写 API Key',
+    reuseSummaryHasKey: '已填写 API Key',
+    unselectedModel: '未选择模型',
+    modelIdPlaceholder: '先填 Key 再点“获取模型”，或手动输入',
+    modelIdToggleAria: '展开模型列表',
+    modelIdEmpty: '无匹配模型，可直接使用当前手动输入的 Model ID',
+    modelListNotLoaded: '请先填写 API Key 后点击“获取模型”从列表选择，也可直接手动输入 Model ID',
+    fetchModelsButton: '获取模型',
+    refreshModelsButton: '刷新模型',
+    fetchingModelsButton: '获取中…',
+    fetchModelsPending: '正在获取可用模型…',
+    fetchModelsSuccessPrefix: '已获取',
+    fetchModelsSuccessSuffix: '个模型，可直接搜索选择。',
+    fetchModelsEmptyResult: '服务商未返回可用模型，请直接手动输入 Model ID。',
+    fetchModelsManualFallback: '可检查网络/代理或直接手动输入 Model ID。',
+    fetchModelsNotFound404:
+      '未能获取模型列表（404）。请检查 Base URL 是否缺少 /v1，或该中转站不支持 /models，可直接手动输入 Model ID。',
+    fetchModelsNetworkCors:
+      '未能获取模型列表，可能被浏览器 CORS 跨域拦截。请检查网络或配置 CORS Proxy，也可直接手动输入 Model ID。',
+    modelRequiredError: '尚未选择模型。请先点击“获取模型”从列表选择，或手动填写 Model ID。',
+    sessionOnlyKeysLabel: '仅本次会话保存 API Key',
+    sessionOnlyKeysHint:
+      '勾选后，API Key 仅暂存于当前标签页（sessionStorage），关闭页面即自动清除，并同步清理本地持久化中的旧密钥。',
+    testConnectionSuccess: '连接成功，模型已正常响应。',
+    testConnectionPending: '正在测试连接…',
+    diagAuth401: 'API Key 无效或已过期（401）。请核对密钥是否复制完整，并确认所选服务商与密钥归属一致。',
+    diagAuth403:
+      '当前 API Key 无权访问该接口或模型（403）。请检查账户权限、地区限制，或核对 CORS 代理白名单配置。',
+    diagNotFound404:
+      '接口路径或模型不存在（404）。请检查 Base URL 是否缺少 /v1 等版本路径，或点击“获取模型”重新选择有效的 Model ID。',
+    diagRateLimit429:
+      '账户额度不足或触发请求限流（429）。请检查服务商账户余额，或在「改写与保护」中调低并发段落数后稍后重试。',
+    diagNetworkCors:
+      '网络连接失败或被浏览器 CORS 跨域拦截。请检查网络与 Base URL，或配置自托管 CORS Proxy，也可切换支持浏览器直连的服务商。',
+    promptChipsHint: '点击变量插入光标处：',
+    promptPreviewShow: '预览当前段落渲染后 Prompt',
+    promptPreviewHide: '收起 Prompt 预览',
+    promptPreviewHeader: '渲染预览',
+    promptPreviewFallbackName: '默认示例段落',
+  },
+  samples: {
+    sectionTitle: '示例/测试论文',
+    sectionDesc:
+      '内置中英双语 DOCX 测试论文，无需 API Key 即可试跑与体验 Word 修订版导出，不会覆盖本地文档。',
+    loadZh: '载入中文示例',
+    resetZh: '重置中文示例',
+    loadEn: '载入英文示例',
+    resetEn: '重置英文示例',
+    welcomeTrySample: '体验示例论文',
+    exportPreviewBadge: '示例论文',
+    exportPreviewHint:
+      '当前为内置示例论文（DOCX），无需 API Key 即可直接体验 Word 原格式与 Word 修订版导出。',
+    topGuideBanner:
+      '当前正在浏览内置示例论文：无需填写 API Key 即可点击“先试跑 2 段”或单段“改写/微调”体验效果，导出时支持 Word 修订版。',
+  },
+  mock: {
+    notice: '当前处于模拟演示模式（无需 API Key），展示预置改写效果；配置 API Key 后即可改写你的论文。',
+    bannerLabel: '模拟演示模式',
+    rewriteLabel: '模拟改写',
+  },
+  paragraph: {
+    tweakTitle: '快捷微调',
+    tweakPlaceholder: '输入自定义指令，回车提交…',
+    tweakSubmit: '执行',
+    inlineEditHint: 'Ctrl/⌘ + Enter 保存，Esc 取消',
+    inlineEditCancel: '取消',
+    inlineEditSave: '保存并采用',
+    drawerTitle: '段落详情',
+    drawerTabHistory: '版本历史',
+    drawerTabThought: '思考过程',
+    addProtectedTermAction: '加入保护词表',
+    addProtectedTermSuccess: '已加入专有名词保护词表',
+  },
+  files: {
+    pasteTitleLabel: '文档标题（可选）',
+    pasteTitlePlaceholder: '留空将自动截取正文首行作为标题',
+    localEmptyTitle: '暂无本地文档',
+    localEmptyDesc: '上传论文文件或粘贴正文后，文档与改写版本会自动保存在当前浏览器本地。',
+    localEmptyAction: '上传论文',
+    sizePrefix: '占用',
+  },
+  workspace: {
+    filterAll: '全部',
+    filterPending: '待改写',
+    filterRewritten: '已改写',
+    filterOverlimit: '字数超限',
+    filterLocked: '已锁定',
+    filterEmpty: '当前筛选条件下没有匹配的段落。',
+    retryIssuesButton: '仅重跑超限或失败段落',
+    outlineCollapse: '折叠大纲',
+    outlineExpand: '展开大纲',
+    unselectedModel: '未选择模型',
+  },
+} as const

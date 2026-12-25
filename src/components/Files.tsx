@@ -9,13 +9,28 @@ import {
   FileJson,
   FileType2,
   Columns2,
+  FlaskConical,
+  FolderOpen,
 } from 'lucide-react'
+import { COPY } from '../config/copy'
 import { Modal } from './ui/dialog'
 import { Button } from './ui/button'
 import { parseFile, parseText } from '../core/parser'
 import { exportDoc } from '../core/exporter'
-import { openDocument, library, load, remove, sourceData, useDesk, errorMessage } from '../store'
-import type { DocumentAST } from '../core/types'
+import { isSampleDocId, SAMPLE_DOC_IDS } from '../core/samples'
+import { derivePasteTitle, formatBytes } from '../core/workflow'
+import {
+  openDocument,
+  libraryWithMeta,
+  load,
+  loadSample,
+  remove,
+  sourceData,
+  useDesk,
+  errorMessage,
+  type LibraryEntry,
+} from '../store'
+
 export async function importFile(file: File) {
   const { doc, data } = await parseFile(file)
   await openDocument(doc, data)
@@ -32,14 +47,18 @@ export function Files({
   const [tab, setTab] = useState(mode === 'library' ? 2 : mode === 'paste' ? 1 : 0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [pasteTitle, setPasteTitle] = useState('')
   const [text, setText] = useState('')
-  const [list, setList] = useState<DocumentAST[]>([])
+  const [list, setList] = useState<LibraryEntry[]>([])
+  const sampleMode = isSampleDocId(doc.id)
+
   useEffect(() => {
     if (tab === 2)
-      library()
+      libraryWithMeta()
         .then(setList)
         .catch((e) => setError(errorMessage(e)))
   }, [tab])
+
   async function perform(fn: () => Promise<void>) {
     setBusy(true)
     setError('')
@@ -52,9 +71,11 @@ export function Files({
       setBusy(false)
     }
   }
+
   function read(file?: File) {
     if (file) void perform(() => importFile(file))
   }
+
   const formats = [
     ['docx', 'Word 原格式', '保留原文档格式与对象', FileText],
     ['track', 'Word 修订版', '在 Word 中接受或拒绝更改', FileDiff],
@@ -63,6 +84,7 @@ export function Files({
     ['json', 'JSON 元数据', '含原文、分类和各版本', FileJson],
     ['html', '双栏对比报告', '带差异高亮的 HTML', Columns2],
   ] as const
+
   return (
     <Modal
       title={mode === 'export' ? '导出文档' : '我的文档'}
@@ -72,11 +94,17 @@ export function Files({
     >
       {mode === 'export' ? (
         <>
+          {sampleMode && (
+            <div className="sample-export-banner">
+              <span className="sample-badge">{COPY.samples.exportPreviewBadge}</span>
+              <span>{COPY.samples.exportPreviewHint}</span>
+            </div>
+          )}
           <p className="hint">
-            导出当前采用的版本。
+            导出当前采用版本。
             {doc.source !== 'docx'
-              ? '导入 DOCX 后可使用 Word 导出。'
-              : 'Word 中的公式和对象标记将还原为源节点。'}
+              ? '导入 DOCX 后可使用 Word 原格式与 Word 修订版导出。'
+              : 'Word 中的公式与嵌入对象将原位还原为源节点。'}
           </p>
           {formats.map(([type, name, desc, Icon]) => (
             <button
@@ -97,6 +125,9 @@ export function Files({
               <Icon />
               <span className="flex-1">
                 {name}
+                {sampleMode && ['track', 'docx'].includes(type) && (
+                  <span className="sample-badge ml-2">{COPY.samples.exportPreviewBadge}</span>
+                )}
                 <small>{desc}</small>
               </span>
               <Download />
@@ -105,6 +136,34 @@ export function Files({
         </>
       ) : (
         <>
+          <div className="sample-card">
+            <div className="flex items-center gap-2 font-medium text-ink text-sm">
+              <FlaskConical className="size-4! text-primary" />
+              <span>{COPY.samples.sectionTitle}</span>
+            </div>
+            <p className="hint mt-1">{COPY.samples.sectionDesc}</p>
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={doc.id === SAMPLE_DOC_IDS.zh ? 'secondary' : 'outline'}
+                disabled={busy}
+                onClick={() => perform(() => loadSample('zh'))}
+              >
+                {doc.id === SAMPLE_DOC_IDS.zh ? COPY.samples.resetZh : COPY.samples.loadZh}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={doc.id === SAMPLE_DOC_IDS.en ? 'secondary' : 'outline'}
+                disabled={busy}
+                onClick={() => perform(() => loadSample('en'))}
+              >
+                {doc.id === SAMPLE_DOC_IDS.en ? COPY.samples.resetEn : COPY.samples.loadEn}
+              </Button>
+            </div>
+          </div>
+
           <div className="tabs">
             {['上传文件', '粘贴文本', '本地文档'].map((t, i) => (
               <button
@@ -141,10 +200,18 @@ export function Files({
             </label>
           ) : tab === 1 ? (
             <>
+              <label>
+                {COPY.files.pasteTitleLabel}
+                <input
+                  value={pasteTitle}
+                  placeholder={COPY.files.pasteTitlePlaceholder}
+                  onChange={(e) => setPasteTitle(e.target.value)}
+                />
+              </label>
               <textarea
                 autoFocus
                 aria-label="粘贴文本"
-                rows={9}
+                rows={8}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 placeholder="粘贴论文内容，按换行分段…"
@@ -152,25 +219,33 @@ export function Files({
               <Button
                 disabled={!text.trim() || busy}
                 onClick={() =>
-                  perform(() => openDocument(parseText(text, 'paste', text.trim().slice(0, 24))))
+                  perform(() =>
+                    openDocument(parseText(text, 'paste', derivePasteTitle(pasteTitle, text))),
+                  )
                 }
               >
                 导入工作台
               </Button>
             </>
           ) : !list.length ? (
-            <p className="py-6 text-center text-muted">
-              还没有本地文档。上传文件或粘贴文本后，文档会保存在这里。
-            </p>
+            <div className="empty-library">
+              <FolderOpen className="size-8! text-muted/70" />
+              <div className="font-medium text-ink">{COPY.files.localEmptyTitle}</div>
+              <p className="hint">{COPY.files.localEmptyDesc}</p>
+              <Button type="button" size="sm" variant="outline" onClick={() => setTab(0)}>
+                {COPY.files.localEmptyAction}
+              </Button>
+            </div>
           ) : (
-            list.map((d) => (
+            list.map(({ doc: d, sizeBytes }) => (
               <div className="flex gap-2 items-center" key={d.id}>
                 <button className="file-row grow" onClick={() => perform(() => load(d.id))}>
                   <FileText />
                   <span>
                     {d.name}
                     <small>
-                      {d.blocks.length} 段{d.id === doc.id ? ' · 当前文档' : ''}
+                      {d.blocks.length} 段 · {COPY.files.sizePrefix} {formatBytes(sizeBytes)}
+                      {d.id === doc.id ? ' · 当前文档' : ''}
                     </small>
                   </span>
                 </button>
@@ -181,7 +256,7 @@ export function Files({
                   onClick={async () => {
                     if (confirm('从此浏览器中删除该文档和全部版本？')) {
                       await remove(d.id)
-                      setList(await library())
+                      setList(await libraryWithMeta())
                     }
                   }}
                 >
@@ -191,8 +266,8 @@ export function Files({
             ))
           )}
           <p className="hint">
-            文档在此浏览器中解析和保存。只有主动调用模型时才发送相关文本。PDF
-            按文本行提取，不支持扫描件识别。
+            文档仅在本地浏览器解析与保存，仅在主动调用模型时发送文本；PDF
+            按文本层提取，暂不支持扫描件识别。
           </p>
         </>
       )}

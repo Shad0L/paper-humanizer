@@ -2,6 +2,7 @@ node_modules/
 dist/
 .env*
 *.docx
+!public/samples/*.docx
 *.pdf
 *.log
 .vite/

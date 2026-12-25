@@ -55,6 +55,8 @@ export interface PromptProfile {
 }
 export interface Settings {
   routes: Record<'structure' | 'rewrite', ProviderConfig>
+  reuseRewriteForStructure?: boolean
+  sessionOnlyApiKeys?: boolean
   providerHistory?: Record<string, ProviderConfig>
   proxy: string
   tolerance: number

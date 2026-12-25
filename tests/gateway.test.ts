@@ -5,7 +5,7 @@ import { rewrite, schedule } from '../src/core/llm/scheduler'
 import { parseText } from '../src/core/parser'
 import { profiles } from '../src/prompts'
 const signal = new AbortController().signal
-const c = preset('OpenAI')
+const c = { ...preset('OpenAI'), model: 'gpt-5-mini' }
 const settings = {
   routes: { structure: c, rewrite: c },
   proxy: '',
@@ -23,17 +23,21 @@ it('maps reasoning without unsafe sampling parameters', () => {
     reasoning_effort: 'high',
   })
   expect(requestFor({ ...c, effort: 'high', temperature: 1 }, '').body).not.toHaveProperty('temperature')
-  const claude = requestFor({ ...preset('Claude'), effort: 'medium' }, 'test')
+  const claude = requestFor({ ...preset('Claude'), model: 'claude-sonnet-4-6', effort: 'medium' }, 'test')
   expect(claude.headers['anthropic-dangerous-direct-browser-access']).toBe('true')
   expect(claude.body).toMatchObject({ thinking: { type: 'enabled', budget_tokens: 4096 } })
-  expect(reasoning(preset('Gemini'))).toMatchObject({ thinkingConfig: { thinkingBudget: 0 } })
+  expect(reasoning({ ...preset('Gemini'), model: 'gemini-2.5-flash' })).toMatchObject({
+    thinkingConfig: { thinkingBudget: 0 },
+  })
   expect(reasoning({ ...preset('DeepSeek'), model: 'deepseek-chat', effort: 'low' })).toEqual({
     model: 'deepseek-reasoner',
   })
-  expect(reasoning({ ...preset('Kimi'), effort: 'medium' })).toMatchObject({
+  expect(reasoning({ ...preset('Kimi'), model: 'kimi-k2.5', effort: 'medium' })).toMatchObject({
     thinking: { type: 'enabled' },
   })
-  expect(reasoning({ ...preset('Grok'), effort: 'low' })).toMatchObject({
+  expect(
+    reasoning({ ...preset('Grok'), model: 'grok-4-1-fast-non-reasoning', effort: 'low' }),
+  ).toMatchObject({
     model: 'grok-4-1-fast-reasoning',
   })
   expect(requestFor({ ...c, apiKey: 's' }, '', 'https://example.org').headers['X-Target-URL']).toMatch(

@@ -1,6 +1,8 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import {
   PanelLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
   ChevronDown,
   ChevronRight,
   Settings2,
@@ -22,12 +24,30 @@ import {
   SlidersHorizontal,
   CircleCheck,
   Settings,
+  Ellipsis,
+  RotateCw,
+  Github,
+  BookOpen,
 } from 'lucide-react'
+import { COPY } from '../config/copy'
+import { EXTERNAL_LINKS } from '../config/links'
 import { chosen, sections, type Section, type Block } from '../core/types'
-import { Ellipsis } from 'lucide-react'
 import { Modal } from './ui/dialog'
 import { compare, count } from '../core/length-guard'
 import { mask } from '../core/mask'
+import { resolveRouteConfig } from '../core/llm/reasoning'
+import {
+  isSampleDocId,
+  shouldUseMockMode,
+  hasConfiguredRoute,
+  type RunAction,
+} from '../core/samples'
+import {
+  countByFilter,
+  getRetryableBlockIds,
+  matchesFilter,
+  type ParagraphFilter,
+} from '../core/workflow'
 import { useDesk, modify, start, pause, clearQueue, structure, notify } from '../store'
 import { Files } from './Files'
 import { EmptyWorkspace } from './EmptyWorkspace'
@@ -35,7 +55,18 @@ import { SettingsPanel } from './Settings'
 import { Paragraph, type Run } from './Paragraph'
 import { Button } from './ui/button'
 import { useShallow } from 'zustand/react/shallow'
+
 type Panel = 'export' | 'import' | 'library' | 'settings' | 'rules' | ''
+const OUTLINE_COLLAPSED_KEY = 'paper-humanizer:outline-collapsed'
+
+function readOutlineCollapsed(): boolean {
+  try {
+    return localStorage.getItem(OUTLINE_COLLAPSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 function groupBlocks(blocks: Block[]) {
   const groups: { title: string; list: Block[]; first: number }[] = []
   blocks.forEach((b, i) => {
@@ -45,10 +76,20 @@ function groupBlocks(blocks: Block[]) {
   })
   return groups
 }
+
 const fmt = (v: number) => v.toLocaleString('en-US')
+
+const FILTER_OPTIONS: ReadonlyArray<[ParagraphFilter, string]> = [
+  ['all', COPY.workspace.filterAll],
+  ['pending', COPY.workspace.filterPending],
+  ['rewritten', COPY.workspace.filterRewritten],
+  ['overlimit', COPY.workspace.filterOverlimit],
+  ['locked', COPY.workspace.filterLocked],
+]
+
 export function App() {
-  const { doc, settings, status, ready, saved, tasks, notice } = useDesk(
-    useShallow(({ doc, settings, status, ready, saved, tasks, notice }) => ({
+  const { doc, settings, status, ready, saved, tasks, notice, mockRun } = useDesk(
+    useShallow(({ doc, settings, status, ready, saved, tasks, notice, mockRun }) => ({
       doc,
       settings,
       status,
@@ -56,12 +97,15 @@ export function App() {
       saved,
       tasks,
       notice,
+      mockRun,
     })),
   )
   const [initialRoute, setRoute] = useState<'structure' | 'rewrite'>('rewrite')
   const [panel, open] = useState<Panel>('')
   const [diff, toggle] = useState(true)
   const [mobile, show] = useState(false)
+  const [outlineCollapsed, setOutlineCollapsed] = useState(readOutlineCollapsed)
+  const [filter, setFilter] = useState<ParagraphFilter>('all')
   const [outlineId, editOutline] = useState('')
   const entry = outlineId ? doc.blocks.find((b) => b.blockId === outlineId) : undefined
   const [expanded, expand] = useState<number[]>([0])
@@ -70,9 +114,27 @@ export function App() {
   const groups = useMemo(() => groupBlocks(doc.blocks), [doc.blocks])
   const { routes, tolerance, terms } = settings
   const frozen = status !== 'idle'
+  const sampleMode = isSampleDocId(doc.id)
   const available = doc.blocks.filter((b) => !b.locked)
   const selected = available.filter((b) => b.selected)
   const done = available.filter((b) => b.versions.length).length
+
+  const filterCounts = useMemo(
+    () => countByFilter(doc.blocks, terms, tolerance),
+    [doc.blocks, terms, tolerance],
+  )
+  const visibleBlocks = useMemo(
+    () =>
+      doc.blocks
+        .map((block, index) => ({ block, index }))
+        .filter(({ block }) => matchesFilter(block, filter, terms, tolerance)),
+    [doc.blocks, filter, terms, tolerance],
+  )
+  const retryableIds = useMemo(
+    () => getRetryableBlockIds(doc.blocks, tasks, terms, tolerance),
+    [doc.blocks, tasks, terms, tolerance],
+  )
+
   const total = useMemo(() => {
     let before = 0,
       after = 0,
@@ -92,52 +154,110 @@ export function App() {
     }
     return { ...compare(before, after, tolerance), tokens }
   }, [doc.blocks, terms, tolerance, settings.prompt])
+
   useEffect(() => {
-    viewport.current?.scrollTo(0, 0)
+    if (viewport.current) viewport.current.scrollTop = 0
     activate(0)
     expand([0])
     show(false)
     editOutline('')
     open('')
+    setFilter('all')
   }, [doc.id])
+
   useEffect(() => {
     if (notice) {
       const id = setTimeout(() => notify(''), 5500)
       return () => clearTimeout(id)
     }
   }, [notice])
+
+  function toggleOutlineCollapsed() {
+    setOutlineCollapsed((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem(OUTLINE_COLLAPSED_KEY, next ? '1' : '0')
+      } catch {
+        // Ignore storage write failure.
+      }
+      return next
+    })
+  }
+
   if (!ready) return <div className="grid h-dvh place-items-center">正在读取本地工作区…</div>
   if (!doc.id) return <EmptyWorkspace notice={notice} />
+
   function ensure(role: 'structure' | 'rewrite') {
-    const c = routes[role]
-    if (c.baseUrl && c.model && (c.apiKey || c.provider === 'Custom')) return true
-    setRoute(role)
+    if (hasConfiguredRoute(settings, role)) return true
+    const resolved = resolveRouteConfig(settings, role)
+    const effectiveRole =
+      role === 'structure' && resolved === routes.rewrite ? 'rewrite' : role
+    setRoute(effectiveRole)
     open('settings')
-    notify(
-      '请先配置' + (role === 'structure' ? '结构识别' : '核心改写') + '模型的地址、密钥与 Model ID。',
+    const hasEndpointAndKey = Boolean(
+      resolved.baseUrl.trim() && (resolved.apiKey.trim() || resolved.provider === 'Custom'),
     )
+    if (hasEndpointAndKey && !resolved.model.trim()) {
+      notify(COPY.settings.modelRequiredError)
+    } else {
+      notify(
+        '请先配置' +
+          (effectiveRole === 'structure' ? '结构识别' : '核心改写') +
+          '模型的 Base URL、API Key 与 Model ID。',
+      )
+    }
     return false
   }
-  const run: Run = (ids, instruction) => {
+
+  const run: Run = (ids, instruction = '改写', action: RunAction = 'single') => {
     if (!ids.length) {
       notify('请先勾选需要改写的段落。')
       return
     }
+    if (shouldUseMockMode(doc.id, settings, action)) {
+      void start(ids, instruction, { mock: true })
+      return
+    }
     if (ensure('rewrite')) void start(ids, instruction)
   }
+
+  function handleStructure() {
+    if (shouldUseMockMode(doc.id, settings, 'structure')) {
+      void structure({ mock: true })
+      return
+    }
+    if (ensure('structure')) void structure()
+  }
+
+  function handleResume() {
+    if (mockRun || shouldUseMockMode(doc.id, settings, 'trial2')) {
+      void start(undefined, undefined, { mock: mockRun })
+      return
+    }
+    if (ensure('rewrite')) void start()
+  }
+
   function go(i: number) {
     activate(i)
-    document
-      .getElementById('block-' + doc.blocks[i].blockId)
-      ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    if (filter !== 'all' && !matchesFilter(doc.blocks[i], filter, terms, tolerance)) {
+      setFilter('all')
+    }
+    requestAnimationFrame(() => {
+      document
+        .getElementById('block-' + doc.blocks[i].blockId)
+        ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    })
     show(false)
   }
+
   const close = () => {
     setRoute('rewrite')
     open('')
   }
+
   const activeGroup = groups.findLastIndex((g) => g.first <= active)
   const failed = tasks.filter((t) => t.state === 'error')
+
   return (
     <div className="app">
       <header className="top">
@@ -148,9 +268,22 @@ export function App() {
           <img src={import.meta.env.BASE_URL + 'mark.svg'} alt="" />
           Paper Humanizer
         </div>
+        {outlineCollapsed && (
+          <Button
+            className="desktop-outline-toggle"
+            variant="ghost"
+            size="icon"
+            title={COPY.workspace.outlineExpand}
+            aria-label={COPY.workspace.outlineExpand}
+            onClick={toggleOutlineCollapsed}
+          >
+            <PanelLeftOpen />
+          </Button>
+        )}
         <button className="document" onClick={() => open('library')} disabled={frozen}>
           <FileText />
           <span className="truncate">{doc.name}</span>
+          {sampleMode && <span className="sample-badge">{COPY.samples.exportPreviewBadge}</span>}
           <ChevronDown />
         </button>
         <div className="head-actions">
@@ -158,6 +291,16 @@ export function App() {
             <ShieldCheck />
             {saved ? '已保存至本地' : '未保存'}
           </span>
+          <Button asChild variant="ghost" size="icon" title={COPY.links.docsTitle}>
+            <a href={EXTERNAL_LINKS.docs} target="_blank" rel="noopener noreferrer">
+              <BookOpen />
+            </a>
+          </Button>
+          <Button asChild variant="ghost" size="icon" title={COPY.links.githubTitle}>
+            <a href={EXTERNAL_LINKS.github} target="_blank" rel="noopener noreferrer">
+              <Github />
+            </a>
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -174,11 +317,10 @@ export function App() {
           <Button onClick={() => open('export')} title="导出文档">
             <Download />
             <span>导出</span>
-            <ChevronDown className="size-3!" />
           </Button>
         </div>
       </header>
-      <div className="shell">
+      <div className={'shell ' + (outlineCollapsed ? 'outline-collapsed' : '')}>
         {mobile && <button className="shade" aria-label="关闭大纲" onClick={() => show(false)} />}
         <aside className={mobile ? 'visible' : ''}>
           <div className="outline-heading">
@@ -190,12 +332,20 @@ export function App() {
               size="tiny"
               className="ml-auto text-primary!"
               disabled={frozen}
-              onClick={() => {
-                if (ensure('structure')) void structure()
-              }}
+              onClick={handleStructure}
             >
               <ScanLine />
               智能识别
+            </Button>
+            <Button
+              className="desktop-outline-toggle"
+              variant="ghost"
+              size="icon"
+              title={COPY.workspace.outlineCollapse}
+              aria-label={COPY.workspace.outlineCollapse}
+              onClick={toggleOutlineCollapsed}
+            >
+              <PanelLeftClose />
             </Button>
           </div>
           <div className="selection">
@@ -290,7 +440,9 @@ export function App() {
               disabled={status === 'running' || status === 'classifying'}
             >
               <Cpu />
-              <span className="truncate">{routes.rewrite.model || '选择改写模型'}</span>
+              <span className="truncate">
+                {routes.rewrite.model || COPY.workspace.unselectedModel}
+              </span>
               <Settings2 className="ml-auto" />
             </button>
           </div>
@@ -310,7 +462,7 @@ export function App() {
                 <Coins /> 预估 {fmt(total.tokens)} Token
               </div>
             </div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="outline"
                 size="icon"
@@ -322,23 +474,39 @@ export function App() {
               </Button>
               {!frozen ? (
                 <>
+                  {!!retryableIds.length && (
+                    <Button
+                      variant="outline"
+                      onClick={() => run(retryableIds, '改写', 'trial2')}
+                      title={COPY.workspace.retryIssuesButton}
+                    >
+                      <RotateCw className="size-3.5!" />
+                      {COPY.workspace.retryIssuesButton} ({retryableIds.length})
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
-                    onClick={() => run(selected.slice(0, 2).map((b) => b.blockId))}
+                    onClick={() =>
+                      run(
+                        selected.slice(0, 2).map((b) => b.blockId),
+                        '改写',
+                        'trial2',
+                      )
+                    }
                   >
                     <FlaskConical />
                     先试跑 2 段
                   </Button>
-                  <Button onClick={() => run(selected.map((b) => b.blockId))}>
+                  <Button onClick={() => run(selected.map((b) => b.blockId), '改写', 'full')}>
                     <Play className="fill-current size-3.5!" />
                     开始全篇
                   </Button>
                 </>
               ) : (
                 <>
-                  <span>
+                  <span className="text-xs text-muted">
                     {status === 'classifying'
-                      ? '正在识别'
+                      ? '正在识别结构…'
                       : tasks.filter((t) => t.state === 'done').length + ' / ' + tasks.length + ' 段'}
                   </span>
                   {status === 'paused' ? (
@@ -346,11 +514,7 @@ export function App() {
                       <Button variant="outline" onClick={clearQueue}>
                         结束任务
                       </Button>
-                      <Button
-                        onClick={() => {
-                          if (ensure('rewrite')) void start()
-                        }}
-                      >
+                      <Button onClick={handleResume}>
                         <Play />
                         继续
                       </Button>
@@ -365,12 +529,39 @@ export function App() {
               )}
             </div>
           </div>
+
+          <div className="filter-bar" role="tablist" aria-label="段落状态筛选">
+            {FILTER_OPTIONS.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={filter === key}
+                className={'filter-pill ' + (filter === key ? 'active' : '')}
+                onClick={() => setFilter(key)}
+              >
+                <span>{label}</span>
+                <small>{filterCounts[key]}</small>
+              </button>
+            ))}
+          </div>
+
           {!!failed.length && !frozen && (
             <div className="failed">
               <span>
                 {failed.length} 段未完成 · {failed[0].error}
               </span>
-              <button onClick={() => run(failed.map((t) => t.blockId))}>重试</button>
+              <button
+                onClick={() =>
+                  run(
+                    failed.map((t) => t.blockId),
+                    '改写',
+                    'trial2',
+                  )
+                }
+              >
+                重试
+              </button>
               <button onClick={clearQueue}>
                 <X />
               </button>
@@ -399,17 +590,37 @@ export function App() {
               const next = Array.from(el.children).findIndex(
                 (node) => node.getBoundingClientRect().bottom > top + 50,
               )
-              if (next !== -1) activate(next)
+              if (next !== -1 && visibleBlocks[next]) activate(visibleBlocks[next].index)
             }}
           >
-            {doc.blocks.map((b, i) => (
-              <Paragraph key={doc.id + b.blockId} b={b} n={i + 1} diff={diff} run={run} />
-            ))}
+            {visibleBlocks.length ? (
+              visibleBlocks.map(({ block, index }) => (
+                <Paragraph
+                  key={doc.id + block.blockId}
+                  b={block}
+                  n={index + 1}
+                  diff={diff}
+                  run={run}
+                />
+              ))
+            ) : (
+              <div className="filter-empty">
+                <p className="text-muted">{COPY.workspace.filterEmpty}</p>
+                <Button variant="outline" size="sm" onClick={() => setFilter('all')}>
+                  {COPY.workspace.filterAll}
+                </Button>
+              </div>
+            )}
           </div>
         </main>
       </div>
       {panel === 'rules' || panel === 'settings' ? (
-        <SettingsPanel route={initialRoute} initial={panel === 'rules' ? 1 : 0} close={close} />
+        <SettingsPanel
+          route={initialRoute}
+          initial={panel === 'rules' ? 1 : 0}
+          activeBlockIndex={active}
+          close={close}
+        />
       ) : (
         panel && <Files mode={panel} close={close} />
       )}

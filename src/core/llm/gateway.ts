@@ -1,18 +1,43 @@
+import { COPY } from '../../config/copy'
 import { requestFor } from './reasoning'
 import type { ProviderConfig } from '../types'
 export type Reply = { text: string; thought: string }
-export function diagnose(status: number, detail: string) {
+export type DiagnosticCode = 'auth' | 'not_found' | 'rate_limit' | 'network' | 'server' | 'unknown'
+export interface DiagnosticResult {
+  code: DiagnosticCode
+  status: number
+  message: string
+}
+export class GatewayError extends Error {
+  readonly code: DiagnosticCode
+  readonly status: number
+  constructor(result: DiagnosticResult) {
+    super(result.message)
+    this.name = 'GatewayError'
+    this.code = result.code
+    this.status = result.status
+  }
+}
+export function diagnoseDetail(status: number, detail: string): DiagnosticResult {
   if (status === 401 || /invalid.{0,8}(api.key|key)|API_KEY_INVALID|api key not valid/i.test(detail))
-    return 'API Key 无效，请核对密钥和厂商。'
+    return { code: 'auth', status, message: COPY.settings.diagAuth401 }
+  if (status === 403) return { code: 'auth', status, message: COPY.settings.diagAuth403 }
   if (
     status === 404 ||
     /model.{0,80}(invalid|exist|found|available|support)|model_not_found/i.test(detail)
   )
-    return '模型不可用，请核对 Model ID、Base URL 和访问权限。'
-  if (status === 403) return '访问被拒绝，请检查密钥权限、地区和代理白名单。'
-  if (status === 429) return '请求限流或额度不足，请降低并发并检查余额。'
-  if (status === 0) return '网络连接失败，可能是 CORS 跨域拦截。请检查网络、地址或配置可信代理。'
-  return '服务请求失败（HTTP ' + status + '），请检查模型参数和服务状态。'
+    return { code: 'not_found', status, message: COPY.settings.diagNotFound404 }
+  if (status === 429 || /rate.?limit|insufficient_quota|quota/i.test(detail))
+    return { code: 'rate_limit', status, message: COPY.settings.diagRateLimit429 }
+  if (status === 0) return { code: 'network', status, message: COPY.settings.diagNetworkCors }
+  return {
+    code: status >= 500 ? 'server' : 'unknown',
+    status,
+    message: '服务请求失败（HTTP ' + status + '）。请检查模型参数与服务商当前状态，或稍后重试。',
+  }
+}
+export function diagnose(status: number, detail: string) {
+  return diagnoseDetail(status, detail).message
 }
 export async function parseStream(response: Response, onDelta?: (s: string) => void): Promise<Reply> {
   let text = '',
@@ -88,6 +113,7 @@ export async function complete(
   proxy: string,
   signal: AbortSignal,
   onDelta?: (s: string) => void,
+  maxRetries = 3,
 ) {
   const { url, headers, body } = requestFor(c, prompt, proxy)
   for (let attempt = 0; ; attempt++) {
@@ -105,11 +131,11 @@ export async function complete(
       })
     } catch (e) {
       signal.throwIfAborted()
-      if (e instanceof TypeError) throw Error(diagnose(0, ''))
+      if (e instanceof TypeError) throw new GatewayError(diagnoseDetail(0, ''))
       throw e
     }
     if (response.ok) return parseStream(response, onDelta)
-    if ((response.status === 429 || response.status >= 500) && attempt < 3) {
+    if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
       await response.body?.cancel()
       await wait(
         Math.max(
@@ -118,7 +144,36 @@ export async function complete(
         ),
         signal,
       )
-    } else throw Error(diagnose(response.status, await response.text()))
+    } else throw new GatewayError(diagnoseDetail(response.status, await response.text()))
+  }
+}
+export type ConnectionTestResult =
+  | { ok: true; message: string }
+  | { ok: false; code: DiagnosticCode; status: number; message: string }
+export async function testConnection(
+  c: ProviderConfig,
+  proxy: string,
+  signal: AbortSignal,
+): Promise<ConnectionTestResult> {
+  if (!c.model.trim()) {
+    return { ok: false, code: 'unknown', status: 0, message: COPY.settings.modelRequiredError }
+  }
+  try {
+    await complete(c, 'Reply with OK.', proxy, signal, undefined, 0)
+    return { ok: true, message: COPY.settings.testConnectionSuccess }
+  } catch (e) {
+    if (e instanceof GatewayError)
+      return { ok: false, code: e.code, status: e.status, message: e.message }
+    if (e instanceof TypeError) {
+      const diag = diagnoseDetail(0, '')
+      return { ok: false, code: diag.code, status: diag.status, message: diag.message }
+    }
+    return {
+      ok: false,
+      code: 'unknown',
+      status: 0,
+      message: e instanceof Error ? e.message : String(e),
+    }
   }
 }
 export function extract(text: string) {

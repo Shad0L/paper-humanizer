@@ -1,6 +1,18 @@
 import { useRef, useState } from 'react'
-import { ClipboardPaste, FolderOpen, LoaderCircle, Settings, ShieldCheck, Upload } from 'lucide-react'
-import { errorMessage } from '../store'
+import {
+  BookOpen,
+  ClipboardPaste,
+  FlaskConical,
+  FolderOpen,
+  Github,
+  LoaderCircle,
+  Settings,
+  ShieldCheck,
+  Upload,
+} from 'lucide-react'
+import { COPY } from '../config/copy'
+import { EXTERNAL_LINKS } from '../config/links'
+import { errorMessage, loadSample } from '../store'
 import { Files, importFile } from './Files'
 import { SettingsPanel } from './Settings'
 import { Button } from './ui/button'
@@ -35,6 +47,7 @@ export function EmptyWorkspace({ notice }: { notice: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const close = () => open('')
+
   async function read(file?: File) {
     if (!file || busy) return
     setBusy(true)
@@ -47,6 +60,20 @@ export function EmptyWorkspace({ notice }: { notice: string }) {
       setBusy(false)
     }
   }
+
+  async function openSample() {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await loadSample('zh')
+    } catch (e) {
+      setError(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="app welcome">
       <header className="top">
@@ -54,7 +81,17 @@ export function EmptyWorkspace({ notice }: { notice: string }) {
           <img src={import.meta.env.BASE_URL + 'mark.svg'} alt="" />
           Paper Humanizer
         </div>
-        <div className="ml-auto flex items-center gap-1 sm:gap-3">
+        <div className="ml-auto flex items-center gap-1 sm:gap-2">
+          <Button asChild size="icon" variant="ghost" title={COPY.links.docsTitle}>
+            <a href={EXTERNAL_LINKS.docs} target="_blank" rel="noopener noreferrer">
+              <BookOpen />
+            </a>
+          </Button>
+          <Button asChild size="icon" variant="ghost" title={COPY.links.githubTitle}>
+            <a href={EXTERNAL_LINKS.github} target="_blank" rel="noopener noreferrer">
+              <Github />
+            </a>
+          </Button>
           <Button
             size="sm"
             variant="ghost"
@@ -120,6 +157,15 @@ export function EmptyWorkspace({ notice }: { notice: string }) {
               <ClipboardPaste />
               粘贴文本
             </Button>
+            <Button
+              className="h-11 px-5 sm:px-7"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => void openSample()}
+            >
+              <FlaskConical />
+              {COPY.samples.welcomeTrySample}
+            </Button>
           </div>
           <p className="mt-5 text-xs tracking-wide text-muted">支持 DOCX、PDF、Markdown 和 TXT</p>
           {(error || notice) && (
@@ -130,7 +176,7 @@ export function EmptyWorkspace({ notice }: { notice: string }) {
         </section>
         <p className="mt-6 flex items-start gap-2 text-xs leading-5 text-muted">
           <ShieldCheck className="mt-px text-emerald-600" />
-          文档在本地解析和保存，仅在调用模型时发送相关文本。
+          文档仅在本地浏览器解析与保存，仅在你主动调用模型时向所选服务商发送文本。
         </p>
       </main>
       {panel === 'settings' ? (

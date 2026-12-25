@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown,
   RefreshCw,
@@ -8,53 +8,156 @@ import {
   Check,
   Brain,
   ShieldCheck,
+  ShieldPlus,
   PencilLine,
   WandSparkles,
+  CornerDownLeft,
 } from 'lucide-react'
+import { COPY } from '../config/copy'
 import { sections, chosen, type Block, type Section } from '../core/types'
 import { changes } from '../core/diff'
 import { mask } from '../core/mask'
+import { buildLeftSegments } from '../core/mask/segments'
 import { measure } from '../core/length-guard'
-import { modify, addVersion, useDesk, errorMessage } from '../store'
+import type { RunAction } from '../core/samples'
+import { modify, addVersion, addProtectedTerm, useDesk, errorMessage } from '../store'
 import { Button } from './ui/button'
 import { Modal } from './ui/dialog'
-export type Run = (ids: string[], instruction?: string) => void
+
+export type Run = (ids: string[], instruction?: string, action?: RunAction) => void
+
+const QUICK_TWEAKS = ['打散长句', '精准压缩', '精准扩写', '更自然'] as const
+
 export function Paragraph({ b, n, diff, run }: { b: Block; n: number; diff: boolean; run: Run }) {
   const settings = useDesk((s) => s.settings)
   const status = useDesk((s) => s.status)
   const progress = useDesk((s) => s.progress[b.blockId])
   const thought = useDesk((s) => s.thoughts[b.blockId])
-  const [modal, open] = useState('')
-  const [draft, edit] = useState('')
-  const [error, setError] = useState('')
+
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [editError, setEditError] = useState('')
+
+  const [tweakOpen, setTweakOpen] = useState(false)
+  const [customTweak, setCustomTweak] = useState('')
+  const tweakRef = useRef<HTMLDivElement>(null)
+  const tweakInputRef = useRef<HTMLInputElement>(null)
+
+  const [drawerTab, setDrawerTab] = useState<'' | 'history' | 'thought'>('')
+  const [protectModal, setProtectModal] = useState(false)
+
+  const [pickedTerm, setPickedTerm] = useState('')
+  const leftCopyRef = useRef<HTMLDivElement>(null)
+
   const { original, blockId: id, locked, versions, active } = b
   const task = useDesk((s) => s.tasks.find((t) => t.blockId === id))
   const busy = task?.state === 'running' || task?.state === 'queued'
   const frozen = status !== 'idle'
   const candidate = active === -1 ? versions.at(-1)?.text : chosen(b)
+
   const stats = useMemo(
     () => measure(original, candidate ?? original, settings.terms, settings.tolerance),
     [original, candidate, settings],
   )
   const parts = useMemo(() => changes(original, candidate ?? original), [original, candidate])
   const protectedText = useMemo(() => mask(original, settings.terms), [original, settings.terms])
-  const showSide = (dir: number) =>
+  const leftSegments = useMemo(
+    () => buildLeftSegments(original, candidate, settings.terms, diff),
+    [original, candidate, settings.terms, diff],
+  )
+
+  useEffect(() => {
+    if (!tweakOpen) return
+    function onOutside(event: MouseEvent) {
+      if (!tweakRef.current?.contains(event.target as Node)) setTweakOpen(false)
+    }
+    function onEsc(event: KeyboardEvent) {
+      if (event.key === 'Escape') setTweakOpen(false)
+    }
+    document.addEventListener('mousedown', onOutside)
+    document.addEventListener('keydown', onEsc)
+    return () => {
+      document.removeEventListener('mousedown', onOutside)
+      document.removeEventListener('keydown', onEsc)
+    }
+  }, [tweakOpen])
+
+  const showRightDiff = () =>
     parts.map(([op, s], i) =>
       op === 0 ? (
         s
-      ) : op === dir ? (
-        <mark key={i} className={dir === 1 ? 'added' : 'removed'}>
+      ) : op === 1 ? (
+        <mark key={i} className="added">
           {s}
         </mark>
       ) : null,
     )
-  const close = () => open('')
-  function begin() {
+
+  function beginInlineEdit() {
     if (locked || frozen) return
-    edit(candidate ?? original)
-    setError('')
-    open('编辑改写稿')
+    setTweakOpen(false)
+    setDraft(candidate ?? original)
+    setEditError('')
+    setEditing(true)
   }
+
+  function cancelInlineEdit() {
+    setEditing(false)
+    setEditError('')
+  }
+
+  function saveInlineEdit() {
+    try {
+      const result = draft.trim()
+      protectedText.validate(result)
+      if (result !== candidate) addVersion(b, result, '手动编辑')
+      setEditing(false)
+      setEditError('')
+    } catch (e) {
+      setEditError(errorMessage(e))
+    }
+  }
+
+  function submitTweak(instruction: string) {
+    const trimmed = instruction.trim()
+    if (!trimmed) return
+    setTweakOpen(false)
+    setCustomTweak('')
+    run([id], trimmed, 'tweak')
+  }
+
+  function detectSelection() {
+    const sel = window.getSelection()
+    if (!sel || sel.isCollapsed || !leftCopyRef.current) {
+      setPickedTerm('')
+      return
+    }
+    const anchorIn = leftCopyRef.current.contains(sel.anchorNode)
+    const focusIn = leftCopyRef.current.contains(sel.focusNode)
+    if (!anchorIn || !focusIn) {
+      setPickedTerm('')
+      return
+    }
+    const selected = sel.toString().trim()
+    if (
+      !selected ||
+      selected.length > 60 ||
+      /[\r\n]/.test(selected) ||
+      settings.terms.includes(selected)
+    ) {
+      setPickedTerm('')
+      return
+    }
+    setPickedTerm(selected)
+  }
+
+  function handleAddPickedTerm() {
+    if (!pickedTerm) return
+    addProtectedTerm(pickedTerm)
+    setPickedTerm('')
+    window.getSelection()?.removeAllRanges()
+  }
+
   return (
     <article className="pair" id={'block-' + id}>
       <section className="side left-side">
@@ -78,25 +181,59 @@ export function Paragraph({ b, n, diff, run }: { b: Block; n: number; diff: bool
             variant="ghost"
             size="icon"
             className="ml-auto"
-            title={b.style.readonlyReason ?? (locked ? '解锁段落' : '锁定段落')}
+            title={b.style.readonlyReason ?? (locked ? '解除锁定' : '锁定段落')}
             disabled={frozen || !!b.style.readonlyReason}
             onClick={() => modify([id], { locked: !locked, selected: locked })}
           >
             {locked ? <LockKeyhole /> : <LockKeyholeOpen />}
           </Button>
         </header>
-        <div className="copy">{diff && candidate ? showSide(-1) : original}</div>
+        <div
+          ref={leftCopyRef}
+          className="copy"
+          onMouseUp={detectSelection}
+          onKeyUp={detectSelection}
+        >
+          {leftSegments.map((seg, idx) => {
+            const inner = seg.removed ? <mark className="removed">{seg.text}</mark> : seg.text
+            if (seg.token) {
+              const tip = `${seg.token} · ${seg.value ?? seg.text}`
+              return (
+                <span
+                  key={idx}
+                  className="protected-span"
+                  data-token={seg.token}
+                  data-tooltip={tip}
+                  title={tip}
+                >
+                  {inner}
+                </span>
+              )
+            }
+            return <span key={idx}>{inner}</span>
+          })}
+        </div>
         <footer>
           <span>{stats.before} 字</span>
           {!!protectedText.entries.length && (
-            <button className="protection" onClick={() => open('保护内容')}>
+            <button className="protection" onClick={() => setProtectModal(true)}>
               <ShieldCheck />
               {protectedText.entries.length} 处保护
+            </button>
+          )}
+          {pickedTerm && (
+            <button type="button" className="add-term-btn" onClick={handleAddPickedTerm}>
+              <ShieldPlus className="size-3.5!" />
+              <span>
+                {COPY.paragraph.addProtectedTermAction}：“
+                {pickedTerm.length > 14 ? pickedTerm.slice(0, 14) + '…' : pickedTerm}”
+              </span>
             </button>
           )}
           {locked && <span>{b.style.readonlyReason ?? '已锁定'}</span>}
         </footer>
       </section>
+
       <section className="side right-side">
         <header>
           {candidate ? (
@@ -110,10 +247,26 @@ export function Paragraph({ b, n, diff, run }: { b: Block; n: number; diff: bool
             <span className="sub">{locked ? '保留原文' : busy ? '处理中' : '待改写'}</span>
           )}
           <div className="ml-auto flex">
-            <Button variant="ghost" size="icon" title="查看思考过程" onClick={() => open('思考过程')}>
+            <Button
+              variant="ghost"
+              size="icon"
+              title="查看思考过程"
+              onClick={() => {
+                setTweakOpen(false)
+                setDrawerTab('thought')
+              }}
+            >
               <Brain />
             </Button>
-            <Button title="版本历史" variant="ghost" size="icon" onClick={() => open('版本历史')}>
+            <Button
+              title="版本历史"
+              variant="ghost"
+              size="icon"
+              onClick={() => {
+                setTweakOpen(false)
+                setDrawerTab('history')
+              }}
+            >
               <History />
             </Button>
             <Button
@@ -121,47 +274,155 @@ export function Paragraph({ b, n, diff, run }: { b: Block; n: number; diff: bool
               size="icon"
               title="编辑改写稿"
               disabled={locked || frozen}
-              onClick={begin}
+              onClick={() => (editing ? cancelInlineEdit() : beginInlineEdit())}
             >
               <PencilLine />
             </Button>
           </div>
         </header>
-        <div
-          className={'copy ' + (locked || frozen ? '' : 'editable')}
-          title={locked ? '' : '点击编辑改写稿'}
-          onClick={begin}
-        >
-          {task?.state === 'running' ? (
-            <span className="text-primary">正在生成 · 已接收 {progress ?? 0} 字符…</span>
-          ) : candidate ? (
-            diff ? (
-              showSide(1)
+
+        {editing ? (
+          <div className="inline-editor">
+            <div className="inline-editor-meta">
+              <span>
+                原文 {stats.before} 字 · 当前{' '}
+                {measure(original, draft, settings.terms, settings.tolerance).after} 字
+              </span>
+              <span className="text-muted">{COPY.paragraph.inlineEditHint}</span>
+            </div>
+            <textarea
+              autoFocus
+              rows={6}
+              aria-label="编辑改写稿"
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value)
+                if (editError) setEditError('')
+              }}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                  e.preventDefault()
+                  saveInlineEdit()
+                } else if (e.key === 'Escape') {
+                  e.preventDefault()
+                  cancelInlineEdit()
+                }
+              }}
+            />
+            {editError && <p className="text-xs text-red-600">{editError}</p>}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" size="sm" onClick={cancelInlineEdit}>
+                {COPY.paragraph.inlineEditCancel}
+              </Button>
+              <Button type="button" size="sm" onClick={saveInlineEdit}>
+                {COPY.paragraph.inlineEditSave}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div
+            className={'copy ' + (locked || frozen ? '' : 'editable')}
+            title={locked ? '' : '点击编辑改写稿'}
+            onClick={beginInlineEdit}
+          >
+            {task?.state === 'running' ? (
+              <span className="text-primary">正在生成 · 已接收 {progress ?? 0} 字符…</span>
+            ) : candidate ? (
+              diff ? (
+                showRightDiff()
+              ) : (
+                candidate
+              )
+            ) : locked ? (
+              original
             ) : (
-              candidate
-            )
-          ) : locked ? (
-            original
-          ) : (
-            <span className="placeholder">{busy ? '排队中…' : '点击输入改写内容，或使用模型改写'}</span>
-          )}
-        </div>
+              <span className="placeholder">
+                {busy ? '排队中…' : '点击直接编辑改写稿，或点击下方“改写”调用模型'}
+              </span>
+            )}
+          </div>
+        )}
+
         {task?.error && <p className="text-xs text-red-600 pb-2">{task.error}</p>}
+
         <footer>
-          <Button variant="ghost" size="tiny" disabled={locked || frozen} onClick={() => run([id])}>
-            <RefreshCw />
-            {candidate ? '重写' : '改写'}
-          </Button>
           <Button
             variant="ghost"
             size="tiny"
             disabled={locked || frozen}
-            onClick={() => open('快捷微调')}
+            onClick={() => run([id], '改写', 'single')}
           >
-            <WandSparkles />
-            微调
-            <ChevronDown className="size-3!" />
+            <RefreshCw />
+            {candidate ? '重写' : '改写'}
           </Button>
+
+          <div ref={tweakRef} className="relative">
+            <Button
+              variant="ghost"
+              size="tiny"
+              disabled={locked || frozen}
+              aria-expanded={tweakOpen}
+              aria-haspopup="dialog"
+              onClick={() => {
+                setTweakOpen((prev) => {
+                  const next = !prev
+                  if (next) requestAnimationFrame(() => tweakInputRef.current?.focus())
+                  return next
+                })
+              }}
+            >
+              <WandSparkles />
+              微调
+              <ChevronDown className="size-3!" />
+            </Button>
+            {tweakOpen && (
+              <div className="tweak-popover" role="dialog" aria-label={COPY.paragraph.tweakTitle}>
+                <div className="tweak-grid">
+                  {QUICK_TWEAKS.map((action) => (
+                    <button
+                      key={action}
+                      type="button"
+                      className="tweak-chip"
+                      onClick={() => submitTweak(action)}
+                    >
+                      <WandSparkles className="size-3.5!" />
+                      {action}
+                    </button>
+                  ))}
+                </div>
+                <form
+                  className="tweak-form"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    submitTweak(customTweak)
+                  }}
+                >
+                  <input
+                    ref={tweakInputRef}
+                    value={customTweak}
+                    placeholder={COPY.paragraph.tweakPlaceholder}
+                    onChange={(e) => setCustomTweak(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.stopPropagation()
+                        setTweakOpen(false)
+                      }
+                    }}
+                  />
+                  <Button
+                    type="submit"
+                    size="tiny"
+                    variant="secondary"
+                    disabled={!customTweak.trim()}
+                    title={COPY.paragraph.tweakSubmit}
+                  >
+                    <CornerDownLeft className="size-3.5!" />
+                  </Button>
+                </form>
+              </div>
+            )}
+          </div>
+
           {candidate && (
             <div className="adopt">
               {['原文', '改写'].map((t, i) => {
@@ -185,39 +446,29 @@ export function Paragraph({ b, n, diff, run }: { b: Block; n: number; diff: bool
           )}
         </footer>
       </section>
-      {modal && (
-        <Modal title={modal} close={close} drawer={modal === '思考过程'}>
-          {modal === '编辑改写稿' ? (
+
+      {drawerTab && (
+        <Modal title={COPY.paragraph.drawerTitle} close={() => setDrawerTab('')} drawer>
+          <div className="tabs">
+            <button
+              type="button"
+              className={drawerTab === 'history' ? 'active' : ''}
+              onClick={() => setDrawerTab('history')}
+            >
+              {COPY.paragraph.drawerTabHistory}
+              {versions.length ? ` (${versions.length})` : ''}
+            </button>
+            <button
+              type="button"
+              className={drawerTab === 'thought' ? 'active' : ''}
+              onClick={() => setDrawerTab('thought')}
+            >
+              {COPY.paragraph.drawerTabThought}
+            </button>
+          </div>
+          {drawerTab === 'history' ? (
             <>
-              <p className="hint">
-                保存为新版本 · 原文 {stats.before} 字 · 当前{' '}
-                {measure(original, draft, settings.terms, settings.tolerance).after} 字
-              </p>
-              <textarea
-                rows={9}
-                value={draft}
-                aria-label="编辑改写稿"
-                onChange={(e) => edit(e.target.value)}
-              />
-              {error && <p className="text-sm text-red-600">{error}</p>}
-              <Button
-                onClick={() => {
-                  try {
-                    const result = draft.trim()
-                    protectedText.validate(result)
-                    if (result !== candidate) addVersion(b, result, '手动编辑')
-                    close()
-                  } catch (e) {
-                    setError(errorMessage(e))
-                  }
-                }}
-              >
-                保存并采用
-              </Button>
-            </>
-          ) : modal === '版本历史' ? (
-            <>
-              {!versions.length && <p>暂无改写版本</p>}
+              {!versions.length && <p className="text-muted">暂无改写版本</p>}
               {versions
                 .map((v, i) => (
                   <button
@@ -226,11 +477,11 @@ export function Paragraph({ b, n, diff, run }: { b: Block; n: number; diff: bool
                     disabled={locked || frozen}
                     onClick={() => {
                       modify([id], { active: i })
-                      close()
+                      setDrawerTab('')
                     }}
                   >
                     <span>
-                      v{i + 1} · {v.label} · {new Date(v.created).toLocaleString()}{' '}
+                      v{i + 1} · {v.label} · {new Date(v.created).toLocaleString()}
                       {active === i ? ' · 已采用' : ''}
                       <small>{v.text}</small>
                     </span>
@@ -238,31 +489,21 @@ export function Paragraph({ b, n, diff, run }: { b: Block; n: number; diff: bool
                 ))
                 .reverse()}
             </>
-          ) : modal === '快捷微调' ? (
-            ['打散长句', '精准压缩', '精准扩写', '更自然'].map((t) => (
-              <button
-                key={t}
-                className="file-row"
-                onClick={() => {
-                  close()
-                  run([id], t)
-                }}
-              >
-                <WandSparkles />
-                {t}
-              </button>
-            ))
-          ) : modal === '思考过程' ? (
-            <p className="whitespace-pre-wrap break-words">
-              {thought || '暂无可展示的模型思考摘要，仅在本次会话中保留。'}
-            </p>
           ) : (
-            protectedText.entries.map((e) => (
-              <div key={e.token} className="text-sm break-words">
-                <code className="text-primary">{e.token}</code> {e.value}
-              </div>
-            ))
+            <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+              {thought || '暂无模型思考摘要。思考过程仅在当前会话内临时展示，不会写入本地存档或导出文件。'}
+            </p>
           )}
+        </Modal>
+      )}
+
+      {protectModal && (
+        <Modal title="保护内容" close={() => setProtectModal(false)}>
+          {protectedText.entries.map((e) => (
+            <div key={e.token} className="text-sm break-words">
+              <code className="text-primary">{e.token}</code> {e.value}
+            </div>
+          ))}
         </Modal>
       )}
     </article>

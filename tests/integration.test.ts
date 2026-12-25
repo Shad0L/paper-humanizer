@@ -12,7 +12,11 @@ it('routes structure and rewriting separately with protected content', async () 
   await openDocument(parseText('样本组[1]。'))
   saveSettings({
     ...useDesk.getState().settings,
-    routes: { structure: preset('DeepSeek'), rewrite: preset('OpenAI') },
+    reuseRewriteForStructure: false,
+    routes: {
+      structure: { ...preset('DeepSeek'), model: 'deepseek-chat' },
+      rewrite: { ...preset('OpenAI'), model: 'gpt-4o-mini' },
+    },
   })
   const network = vi
     .fn()

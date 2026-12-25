@@ -38,7 +38,9 @@ export {
 export {
   REPAIR_PROMPTS,
   QUICK_ACTION_PROMPTS,
+  QUICK_TWEAK_INSTRUCTIONS,
   SECOND_PASS_AUDIT_PROMPT,
+  type QuickTweakLabel,
 } from './repair'
 
 export {
