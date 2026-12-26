@@ -29,6 +29,16 @@ it('leaves identifier digits intact, including F and other statistical variable 
   )
   expect(m.restore(m.masked)).toBe(original)
 })
+it('leaves algebraic coefficients intact without losing standalone statistics', () => {
+  const algebra = '2n 阶二面体群 Dn，3x、2k、12n、2.5x、7_var'
+  const source = algebra + '；8、12、1.5e-3、95% CI、8 states、12 samples'
+  const m = mask(source)
+  expect(m.masked).toBe(
+    algebra + '；[[STAT_1]]、[[STAT_2]]、[[STAT_3]]、[[STAT_4]]、[[STAT_5]] states、[[STAT_6]] samples',
+  )
+  expect(m.entries.map((entry) => entry.value)).toEqual(['8', '12', '1.5e-3', '95% CI', '8', '12'])
+  expect(m.restore(m.masked)).toBe(source)
+})
 it('protects complete statistical expressions, confidence levels, angles and standalone numbers', () => {
   const values = [
     'p < 0.05',
@@ -99,6 +109,20 @@ it('keeps only Word nodes in relative order when moving other tokens across them
   expect(() => m.validate('乙组20%[[OBJECT_2]]，甲组10%[[OMML_1]]。')).toThrow(/NODE.*顺序/)
   // Identical marker values still have distinct token identities.
   expect(() => mask('[[x]]与[[x]]').restore('[[NODE_2]]与[[NODE_1]]')).toThrow(/NODE.*顺序/)
+})
+it('blocks newly leading nodes and sentence-initial node subjects only on model output', () => {
+  const m = mask('群的不变量[[OBJECT_1]]。')
+  for (const output of [
+    '  [[NODE_1]]群的不变量。',
+    '群的性质。[[NODE_1]] 给出的说法',
+    '研究结果；  [[NODE_1]]指出',
+    '前文：[[NODE_1]] Noted this.',
+  ])
+    expect(() => m.restore(output)).toThrow(/误作主语/)
+  expect(m.restore('保留不变量[[NODE_1]]。')).toBe('保留不变量[[OBJECT_1]]。')
+  expect(m.restore('作者[[NODE_1]]指出。')).toBe('作者[[OBJECT_1]]指出。')
+  const leading = mask('  [[OMML_1]]是一个公式。')
+  expect(leading.restore('[[NODE_1]]为公式。')).toBe('[[OMML_1]]为公式。')
 })
 it('allows all five movable token types to change position around fixed anchors', () => {
   const m = mask('图2与AI[[OMML_1]]见[3]，得分80%，公式$x$。', ['AI'])

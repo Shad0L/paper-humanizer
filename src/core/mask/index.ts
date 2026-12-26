@@ -1,5 +1,15 @@
 const marker = /\[\[[^[\]\r\n]+\]\]/g
 const orphan = /\[\[|\]\]/
+const leadingNode = /^\s*\[\[NODE_\d+\]\]/
+const nodeAsSubject =
+  /[。！？；：]\s*\[\[NODE_\d+\]\]\s*(?:指出|认为|提出|给出|表明|说明|强调|证明|显示|(?:wrote|argued|showed|noted|stated)\b)/i
+
+export class NodeSubjectError extends Error {
+  constructor() {
+    super('脚注/对象占位符误作主语。请将 [[NODE_*]] 按原序附在对应词句末尾，不要移至段首或用作主语。')
+  }
+}
+
 function signature(entries: { type: string; value: string }[]) {
   return JSON.stringify(entries.map(({ type, value }) => JSON.stringify([type, value])).sort())
 }
@@ -20,7 +30,8 @@ const rules: [string, RegExp][] = [
   [
     'STAT',
     // Apply the boundary even without a statistic name. F1 and R2 are identifiers, unlike F = 1.
-    /(?<![A-Za-z0-9_])(?<!\d\.)(?:(?:[pPrRtTzZFnN](?!\d)|β|χ²)\s*)?(?:(?:[<>]=?|[=≤≥±≈])\s*)?[+\-−]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?:\s*±\s*\d+(?:\.\d+)?)?(?:\s*(?:[%％](?:\s*CI(?![A-Za-z]))?|[‰°]))?/g,
+    // Also prevent backtracking into a shorter number when a coefficient ends in a letter.
+    /(?<![A-Za-z0-9_])(?<!\d\.)(?:(?:[pPrRtTzZFnN](?!\d)|β|χ²)\s*)?(?:(?:[<>]=?|[=≤≥±≈])\s*)?[+\-−]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?:\s*±\s*\d+(?:\.\d+)?)?(?:\s*(?:[%％](?:\s*CI(?![A-Za-z]))?|[‰°]))?(?![A-Za-z_])(?!\d|\.\d)/g,
   ],
 ]
 export function mask(text: string, terms: string[] = []) {
@@ -80,6 +91,12 @@ export function mask(text: string, terms: string[] = []) {
       return entry.value
     })
     if (remaining.size) throw Error(error)
+    // Identity and relative order are already verified, so a leading node can only be the first.
+    if (
+      nodes.length &&
+      ((leadingNode.test(output) && !leadingNode.test(masked)) || nodeAsSubject.test(output))
+    )
+      throw new NodeSubjectError()
     validate(result)
     return result
   }

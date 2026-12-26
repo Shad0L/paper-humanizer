@@ -4,9 +4,108 @@ import { init, openDocument, pause, start, useDesk, saveSettings, structure } fr
 import { chosen } from '../src/core/types'
 import { parseText } from '../src/core/parser'
 import { preset } from '../src/core/llm/reasoning'
+import { rewrite } from '../src/core/llm/scheduler'
 import { mask } from '../src/core/mask'
+import { profiles } from '../src/prompts'
 afterEach(() => vi.unstubAllGlobals())
 const reply = (content: string) => Response.json({ choices: [{ message: { content } }] })
+
+function mockRewrite(original: string, outputs: string[], profile = profiles[0]) {
+  const block = parseText(original).blocks[0]
+  const network = vi.fn()
+  for (const output of outputs)
+    network.mockResolvedValueOnce(reply('<rewritten>' + output + '</rewritten>'))
+  vi.stubGlobal('fetch', network)
+  const route = { ...preset('OpenAI'), model: 'test' }
+  const result = rewrite(
+    block,
+    { blockId: block.blockId, instruction: '改写', state: 'running' },
+    {
+      ...useDesk.getState().settings,
+      routes: { rewrite: route, structure: route },
+      prompt: profile,
+      terms: [],
+      secondPassAudit: true,
+    },
+    new AbortController().signal,
+    () => {},
+  )
+  return { block, network, result }
+}
+
+it.each([
+  ['摘要：', '数学与审美[2]。', '审美与数学[[CITE_1]]。'],
+  ['摘 要 ：  ', '数学与审美[2]。', '审美与数学[[CITE_1]]。'],
+  ['Abstract: ', 'We measured 8 states.', 'We assessed [[STAT_1]] states.'],
+])('restores %s exactly once across both passes', async (prefix, body, draft) => {
+  const { block, network, result } = mockRewrite(prefix + body, [draft, prefix + draft])
+  const { text } = await result
+  expect(text).toBe(prefix + draft.replace('[[CITE_1]]', '[2]').replace('[[STAT_1]]', '8'))
+  expect(block.original).toBe(prefix + body)
+  mask(block.original).validate(text)
+  expect(network).toHaveBeenCalledTimes(2)
+  for (const [, init] of network.mock.calls) {
+    const user = JSON.parse(init.body).messages[1].content
+    expect(user).not.toContain(prefix + mask(body).masked)
+    expect(user).not.toContain(prefix + draft)
+  }
+})
+
+it('retries a node subject once with a correction, then discards an invalid audit', async () => {
+  const { network, result } = mockRewrite('群的不变量[[OBJECT_1]]。', [
+    '[[NODE_1]]群的不变量。',
+    '保留不变量[[NODE_1]]。',
+    '前文。[[NODE_1]] 给出。',
+  ])
+  expect((await result).text).toBe('保留不变量[[OBJECT_1]]。')
+  expect(network).toHaveBeenCalledTimes(3)
+  expect(JSON.parse(network.mock.calls[1][1].body).messages[1].content).toContain('误作主语')
+  expect(JSON.parse(network.mock.calls[2][1].body).messages[1].content).toContain('【待检段落】')
+})
+it('stops after a second invalid node placement', async () => {
+  const invalid = '[[NODE_1]]移到了段首。'
+  const { network, result } = mockRewrite('群的不变量[[OBJECT_1]]。', [invalid, invalid])
+  await expect(result).rejects.toThrow(/误作主语/)
+  expect(network).toHaveBeenCalledTimes(2)
+})
+
+it.each([
+  ['实验支持假设。', '数据支持推断。', '综上所述成立。', 0],
+  ['实验支持假设。', '由此支持推断。', '由此由此推断。', 0],
+  ['实验支持假设。', '数据印证推断。', '实验支持假设。', 0],
+  ['Tests support this.', 'Data suggest this.', 'Moreover, results agree.', 1],
+])(
+  'keeps a better first draft when the audit regresses to %s / %s / %s',
+  async (source, draft, audit, index) => {
+    const { network, result } = mockRewrite(source, [draft, audit], profiles[index])
+    expect((await result).text).toBe(draft)
+    expect(network).toHaveBeenCalledTimes(2)
+  },
+)
+it('allows an audit closer to the original when it removes a banned phrase', async () => {
+  const source = '实验支持假设。'
+  const { result } = mockRewrite(source, ['由此支持推断。', source])
+  expect((await result).text).toBe(source)
+})
+it('does not match a banned English word inside another word', async () => {
+  const audit = 'Findings underscored discrepancies.'
+  const { result } = mockRewrite(
+    'We tracked errors.',
+    ['They measured differences.', audit],
+    profiles[1],
+  )
+  expect((await result).text).toBe(audit)
+})
+it.each([
+  ['abczyxwvutsrqponmlkjihgfed', false],
+  ['abzyxwvutsrqponmlkjihgfedc', true],
+] as const)('applies the inclusive 8-point Dice threshold to %s', async (audit, accepted) => {
+  // 25 unique pairs each. The draft shares none, the audits share 2 and 1 respectively.
+  const draft = 'zyxwvutsrqponmlkjihgfedcba'
+  const { result } = mockRewrite('abcdefghijklmnopqrstuvwxyz', [draft, audit])
+  expect((await result).text).toBe(accepted ? audit : draft)
+})
+
 it('routes structure and rewriting separately with protected content', async () => {
   await init()
   await openDocument(parseText('实验设计\n样本组[1]。'))

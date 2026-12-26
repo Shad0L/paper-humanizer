@@ -20,15 +20,19 @@ import {
 import { applyStructure, structurePrompt } from './skeleton'
 import { complete, extract } from './gateway'
 import { resolveRouteConfig } from './reasoning'
-import { mask } from '../mask'
+import { mask, NodeSubjectError } from '../mask'
 import { count, compare, clampTolerance } from '../length-guard'
 
 export function isQuickTweakLabel(label: string): label is QuickTweakLabel {
   return Object.prototype.hasOwnProperty.call(QUICK_TWEAK_INSTRUCTIONS, label)
 }
 
+function builtinFor(profile: PromptProfile) {
+  return BUILTIN_PROMPT_PROFILES.find((item) => item.name === profile.name)
+}
+
 export function bannedWordsForProfile(profile: PromptProfile): string {
-  const builtin = BUILTIN_PROMPT_PROFILES.find((item) => item.name === profile.name)
+  const builtin = builtinFor(profile)
   if (!builtin) return ''
   return builtin.defaultBannedWords.join(builtin.language === 'en' ? ', ' : '、')
 }
@@ -60,12 +64,28 @@ function renderTemplate(template: string, vars: PromptTemplateVariables, toleran
 
 type RewriteSettings = Pick<Settings, 'prompt' | 'terms' | 'tolerance'>
 
+const abstractLabel = /^(?:摘\s*要|Abstract)\s*[：:]\s*/i
+
+function placeholderGuide(input: ReturnType<typeof mask>) {
+  const entries = input.entries.filter(({ type }) => type !== 'TERM')
+  if (entries.length < 2 && !entries.some(({ type }) => type === 'NODE')) return ''
+  const pairs = entries.map(
+    ({ token, type, value }) =>
+      token +
+      '=' +
+      (type === 'NODE' ? 'Word脚注/内嵌对象(严禁作主语且保持原序)' : JSON.stringify(value)),
+  )
+  return '【只读对照】仅供核对语义归属，正文仍须原样输出 [[...]] 占位符：' + pairs.join(', ') + '\n'
+}
+
 function prepareRewrite(b: Block, instruction: string, s: RewriteSettings, blocks?: readonly Block[]) {
   const original = mask(b.original, s.terms)
   const source = instruction === '改写' ? b.original : chosen(b)
+  const prefix = b.original.match(abstractLabel)?.[0] ?? source.match(abstractLabel)?.[0] ?? ''
+  const body = prefix ? mask(b.original.replace(abstractLabel, ''), s.terms) : original
   // An adopted draft may already have reordered the protected values.
-  const input = source === b.original ? original : mask(source, s.terms)
-  const target = count(original.masked)
+  const input = source === b.original ? body : mask(source.replace(abstractLabel, ''), s.terms)
+  const target = count(body.masked)
   const tolerance = clampTolerance(s.tolerance)
   const margin = Math.floor((target * tolerance) / 100)
   const section = promptKeys[b.section]
@@ -87,10 +107,14 @@ function prepareRewrite(b: Block, instruction: string, s: RewriteSettings, block
     vars.custom_instruction = render(QUICK_TWEAK_INSTRUCTIONS[instruction])
 
   const system = render(s.prompt.global)
-  const user = render(
-    s.prompt.sections[section] + '\n\n【执行指令】{{微调要求}}\n【待处理正文】\n{{待改写原文}}',
-  )
-  return { system, user, render, original, input, source, target }
+  // Append literal values after interpolation, including any template-like text inside formulas.
+  const user =
+    render(s.prompt.sections[section] + '\n\n【执行指令】{{微调要求}}') +
+    '\n' +
+    placeholderGuide(input) +
+    '【待处理正文】\n' +
+    input.masked
+  return { system, user, render, original, input, source, target, prefix }
 }
 
 export function buildRewriteMessages(
@@ -122,6 +146,39 @@ export async function schedule<T>(
   await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, jobs.length, 8)) }, run))
 }
 
+function bigrams(text: string) {
+  const pairs = new Set<string>()
+  let previous = ''
+  for (const char of text) {
+    if (previous) pairs.add(previous + char)
+    previous = char
+  }
+  if (pairs.size === 0) pairs.add(text)
+  return pairs
+}
+
+function dice(original: Set<string>, text: string) {
+  const pairs = bigrams(text)
+  let shared = 0
+  for (const pair of pairs) if (original.has(pair)) shared++
+  return (2 * shared) / (original.size + pairs.size)
+}
+
+function auditRegressed(original: string, draft: string, audited: string, profile: PromptProfile) {
+  const words = builtinFor(profile)?.defaultBannedWords ?? []
+  let draftHits = 0
+  for (const word of words) {
+    // Match English phrases as whole words, e.g. "underscore" must not match "underscored".
+    const phrase = /^[a-z -]+$/i.test(word) ? new RegExp('\\b' + word + '\\b', 'gi') : word
+    const hits = draft.split(phrase).length - 1
+    if (audited.split(phrase).length - 1 > hits) return true
+    draftHits += hits
+  }
+  if (draftHits) return false
+  const pairs = bigrams(original)
+  return dice(pairs, audited) - dice(pairs, draft) >= 0.08 - Number.EPSILON
+}
+
 export async function rewrite(
   b: Block,
   task: RewriteTask,
@@ -130,7 +187,7 @@ export async function rewrite(
   progress: (size: number) => void,
   blocks?: readonly Block[],
 ) {
-  const { system, user, render, original, input, source, target } = prepareRewrite(
+  const { system, user, render, original, input, source, target, prefix } = prepareRewrite(
     b,
     task.instruction,
     s,
@@ -148,26 +205,40 @@ export async function rewrite(
   async function runPass(user: string, retries?: number) {
     const reply = await complete(route, { system, user }, s.proxy, signal, onDelta, retries)
     signal.throwIfAborted()
-    const masked = extract(reply.text)
-    const text = input.restore(masked)
+    const output = extract(reply.text)
+    const masked = prefix ? output.replace(abstractLabel, '') : output
+    const text = prefix + input.restore(masked)
+    if (prefix) original.validate(text)
     if (reply.thought) thoughts.push(reply.thought)
     return { masked, text, stats: compare(target, count(masked), s.tolerance) }
   }
 
-  let draft = await runPass(user)
+  let retriedNode = false
+  async function runDraft(prompt: string) {
+    try {
+      return await runPass(prompt)
+    } catch (error) {
+      if (!(error instanceof NodeSubjectError) || retriedNode) throw error
+      signal.throwIfAborted()
+      retriedNode = true
+      return runPass('【纠错】' + error.message + '\n' + prompt, 0)
+    }
+  }
+  let draft = await runDraft(user)
   function followUp(template: string) {
     return render(template, { draft_text: draft.masked, current_count: draft.stats.after })
   }
   if (draft.stats.excess) {
     const template =
       draft.stats.delta > 0 ? REPAIR_PROMPTS.compressToRange : REPAIR_PROMPTS.expandToRange
-    draft = await runPass(followUp(template))
+    draft = await runDraft(followUp(template))
   }
   if (s.secondPassAudit !== false) {
     try {
       const audited = await runPass(followUp(SECOND_PASS_AUDIT_PROMPT), 0)
-      if (!audited.stats.excess || Math.abs(audited.stats.delta) <= Math.abs(draft.stats.delta))
-        draft = audited
+      const lengthOK =
+        !audited.stats.excess || Math.abs(audited.stats.delta) <= Math.abs(draft.stats.delta)
+      if (lengthOK && !auditRegressed(b.original, draft.text, audited.text, s.prompt)) draft = audited
     } catch {
       // Keep the validated draft on audit failure, but never swallow a pause or cancellation.
       signal.throwIfAborted()
