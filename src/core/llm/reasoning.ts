@@ -1,4 +1,11 @@
 import type { Provider, ProviderConfig, Settings } from '../types'
+export type PromptInput = string | { system: string; user: string }
+export const DEFAULT_TEMPERATURE = 0.9
+export function canSetTemperature(c: ProviderConfig) {
+  if (c.effort !== 'off') return false
+  const fixedSampling = /mythos|(?:claude|opus|sonnet|haiku)-(?:4[-.](?:[789]|\d{2})|[5-9])\b/i
+  return c.provider !== 'Claude' || !fixedSampling.test(c.model)
+}
 export const presets: Record<Provider, [string, string]> = {
   OpenAI: ['OpenAI', 'https://api.openai.com/v1'],
   Gemini: ['Google (Gemini)', 'https://generativelanguage.googleapis.com/v1beta'],
@@ -92,21 +99,25 @@ export function modelsRequestFor(c: ProviderConfig, proxy = '') {
   }
   return { url, headers, method: 'GET' as const }
 }
-export function requestFor(c: ProviderConfig, prompt: string, proxy = '') {
+export function requestFor(c: ProviderConfig, prompt: PromptInput, proxy = '') {
   const base = c.baseUrl.trim().replace(/\/+$/, '')
   const model = c.model.trim()
   if (!base || !model) throw Error('请填写 Base URL 与 Model ID')
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  const messages = [{ role: 'user', content: prompt }]
-  const sampling = c.effort === 'off' ? { temperature: c.temperature, top_p: c.top_p } : {}
+  const { system, user } = typeof prompt === 'string' ? { system: undefined, user: prompt } : prompt
+  const messages = [{ role: 'user', content: user }]
+  const sample = canSetTemperature(c)
+  const temperature = c.temperature ?? DEFAULT_TEMPERATURE
+  const topP = c.top_p ?? 0.95
   const params = reasoning(c)
   let body: object, endpoint: string
   if (c.provider === 'Gemini') {
     endpoint = base + '/models/' + encodeURIComponent(model) + ':streamGenerateContent?alt=sse'
     headers['x-goog-api-key'] = c.apiKey
     body = {
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { temperature: sampling.temperature, topP: sampling.top_p, ...params },
+      ...(system !== undefined && { systemInstruction: { parts: [{ text: system }] } }),
+      contents: [{ role: 'user', parts: [{ text: user }] }],
+      generationConfig: { ...(sample && { temperature, topP }), ...params },
     }
   } else if (c.provider === 'Claude') {
     endpoint = base + '/messages'
@@ -115,11 +126,21 @@ export function requestFor(c: ProviderConfig, prompt: string, proxy = '') {
       'anthropic-version': '2023-06-01',
       'anthropic-dangerous-direct-browser-access': 'true',
     })
-    body = { model, messages, stream: true, max_tokens: 16384, ...sampling, ...params }
+    body = {
+      model,
+      ...(system !== undefined && { system }),
+      messages,
+      stream: true,
+      max_tokens: 16384,
+      // Claude rejects simultaneous temperature and top_p.
+      ...(sample && { temperature }),
+      ...params,
+    }
   } else {
     endpoint = base + '/chat/completions'
+    if (system !== undefined) messages.unshift({ role: 'system', content: system })
     if (c.apiKey) headers.Authorization = 'Bearer ' + c.apiKey
-    body = { model, messages, stream: true, ...sampling, ...params }
+    body = { model, messages, stream: true, ...(sample && { temperature, top_p: topP }), ...params }
   }
   let url = validUrl(endpoint)
   if (proxy.trim()) {

@@ -8,9 +8,12 @@ export function count(text: string) {
       )?.length ?? 0
   )
 }
+export function clampTolerance(tolerance: number) {
+  return Math.max(3, Math.min(35, tolerance))
+}
 export function compare(before: number, after: number, tolerance = 5) {
-  const delta = ((after - before) / Math.max(1, before)) * 100
-  const limit = Math.max(3, Math.min(15, tolerance))
+  const delta = ((after - before) * 100) / Math.max(1, before)
+  const limit = clampTolerance(tolerance)
   const excess = Math.abs(delta) > limit
   return {
     before,

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
   buildRewritePrompt,
+  buildRewriteMessages,
   resolvePrevParagraph,
   bannedWordsForProfile,
   rewrite,
@@ -30,6 +31,42 @@ afterEach(() => {
 })
 
 describe('QUICK_TWEAK_INSTRUCTIONS expansion and passthrough', () => {
+  it('separates custom global rules from the section and interpolates legacy keys only once', () => {
+    const settings = makeSettings()
+    const block = parseText('保留{{原文字数}}与[1]。').blocks[0]
+    block.section = 'introduction'
+    settings.prompt = {
+      ...settings.prompt,
+      global: '全局 {{section}} {{字数容差}}% {{target}}',
+      sections: { ...settings.prompt.sections, 引言: '章节 {{instruction}} {{保护词表}}' },
+    }
+    const messages = buildRewriteMessages(block, '保留{{target}}', settings)
+    expect(messages.system).toBe('全局 引言 8% 8')
+    expect(messages.user).toContain('章节 保留{{target}} Transformer')
+    expect(messages.user).toContain('保留{{原文字数}}与[[CITE_1]]。')
+    expect(messages.user).not.toContain('全局')
+  })
+
+  it('uses the adopted draft token identities after a previous reorder', async () => {
+    const block = parseText('甲组10%，乙组20%。').blocks[0]
+    block.versions.push({ text: '乙组20%，甲组10%。', label: '改写', created: 1 })
+    block.active = 0
+    const fetcher = vi.fn().mockResolvedValueOnce(
+      Response.json({
+        choices: [{ message: { content: '<rewritten>乙组[[STAT_1]]，甲组[[STAT_2]]。</rewritten>' } }],
+      }),
+    )
+    vi.stubGlobal('fetch', fetcher)
+    const result = await rewrite(
+      block,
+      { blockId: block.blockId, instruction: '更自然', state: 'running' },
+      { ...makeSettings(), secondPassAudit: false },
+      new AbortController().signal,
+      () => {},
+    )
+    expect(result.text).toBe('乙组20%，甲组10%。')
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
   it('expands built-in quick tweak labels and interpolates template variables cleanly', () => {
     const doc = parseText('引言\n第一段学术正文讨论了 Transformer 架构。\n第二段继续分析实验误差。')
     const settings = makeSettings(0)
@@ -40,7 +77,9 @@ describe('QUICK_TWEAK_INSTRUCTIONS expansion and passthrough', () => {
     >) {
       const prompt = buildRewritePrompt(block, label, settings, doc.blocks)
       expect(prompt).toContain(`执行【${label}】单项微调`)
-      expect(prompt).not.toMatch(/\{\{(tolerance|min_count|max_count|orig_count|protected_terms|banned_words|section_type|prev_paragraph)\}\}/)
+      expect(prompt).not.toMatch(
+        /\{\{(tolerance|min_count|max_count|orig_count|protected_terms|banned_words|section_type|prev_paragraph)\}\}/,
+      )
       expect(prompt).toContain('Transformer')
       expect(prompt).toContain('综上所述')
     }
@@ -147,10 +186,15 @@ describe('prev_paragraph and banned_words wiring in scheduler', () => {
       doc.blocks,
     )
 
-    expect(fetcher).toHaveBeenCalledTimes(1)
-    const sentBody = String(fetcher.mock.calls[0][1]?.body ?? '')
-    expect(sentBody).toContain('执行【打散长句】单项微调')
-    expect(sentBody).toContain('前一段最新采用的改写论述。')
-    expect(sentBody).not.toContain('（未额外指定禁用词）')
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    const { messages } = JSON.parse(String(fetcher.mock.calls[0][1]?.body))
+    expect(messages[0].role).toBe('system')
+    expect(messages[1].role).toBe('user')
+    expect(messages[1].content).toContain('执行【打散长句】单项微调')
+    expect(messages[1].content).toContain('前一段最新采用的改写论述。')
+    expect(JSON.stringify(messages)).not.toContain('（未额外指定禁用词）')
+    const audit = JSON.parse(String(fetcher.mock.calls[1][1]?.body)).messages
+    expect(audit[0]).toEqual(messages[0])
+    expect(audit[1].content).toContain('前一段最新采用的改写论述。')
   })
 })

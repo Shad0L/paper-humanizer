@@ -1,9 +1,9 @@
 import { it, expect, vi, afterEach } from 'vitest'
 import { preset, reasoning, requestFor } from '../src/core/llm/reasoning'
 import { complete, parseStream, extract, diagnose } from '../src/core/llm/gateway'
-import { rewrite, schedule } from '../src/core/llm/scheduler'
+import { bannedWordsForProfile, rewrite, schedule } from '../src/core/llm/scheduler'
 import { parseText } from '../src/core/parser'
-import { profiles } from '../src/prompts'
+import { profiles, REPAIR_PROMPTS, SECOND_PASS_AUDIT_PROMPT, renderPromptTemplate } from '../src/prompts'
 const signal = new AbortController().signal
 const c = { ...preset('OpenAI'), model: 'gpt-5-mini' }
 const settings = {
@@ -23,7 +23,10 @@ it('maps reasoning without unsafe sampling parameters', () => {
     reasoning_effort: 'high',
   })
   expect(requestFor({ ...c, effort: 'high', temperature: 1 }, '').body).not.toHaveProperty('temperature')
-  const claude = requestFor({ ...preset('Claude'), model: 'claude-sonnet-4-6', effort: 'medium' }, 'test')
+  const claude = requestFor(
+    { ...preset('Claude'), model: 'claude-sonnet-4-6', effort: 'medium' },
+    'test',
+  )
   expect(claude.headers['anthropic-dangerous-direct-browser-access']).toBe('true')
   expect(claude.body).toMatchObject({ thinking: { type: 'enabled', budget_tokens: 4096 } })
   expect(reasoning({ ...preset('Gemini'), model: 'gemini-2.5-flash' })).toMatchObject({
@@ -71,20 +74,89 @@ it('decodes byte-fragmented SSE and keeps all reasoning separate', async () => {
 function response(text: string) {
   return Response.json({ choices: [{ message: { content: '<rewritten>' + text + '</rewritten>' } }] })
 }
-it('requests a single repair even if still out of range', async () => {
-  const fetcher = vi.fn(async () => response('短'))
-  vi.stubGlobal('fetch', fetcher)
-  const block = parseText('这是一段需要改写的正文。').blocks[0]
-  const result = await rewrite(
+function rewriteBlock(text: string, secondPassAudit?: boolean, abortSignal = signal) {
+  const block = parseText(text).blocks[0]
+  return rewrite(
     block,
     { blockId: block.blockId, state: 'running', instruction: '改写' },
-    settings,
-    signal,
+    { ...settings, secondPassAudit },
+    abortSignal,
     () => {},
   )
+}
+it.each([
+  ['expandToRange', '短'],
+  ['compressToRange', '这是一段明显超过目标允许字数区间的冗长正文。'],
+] as const)('requests a single %s repair even if still out of range', async (key, draft) => {
+  const fetcher = vi.fn().mockImplementation(async () => response(draft))
+  vi.stubGlobal('fetch', fetcher)
+  const source = '这是一段需要改写的正文。'
+  const result = await rewriteBlock(source, false)
   expect(fetcher).toHaveBeenCalledTimes(2)
-  expect(JSON.stringify(fetcher.mock.calls[1])).toContain('扩写')
-  expect(result.text).toBe('短')
+  const messages = JSON.parse(fetcher.mock.calls[1][1].body).messages
+  expect(messages[0]).toEqual(JSON.parse(fetcher.mock.calls[0][1].body).messages[0])
+  expect(messages[1].content).toBe(
+    renderPromptTemplate(REPAIR_PROMPTS[key], {
+      original_text: source,
+      draft_text: draft,
+      orig_count: source.length,
+      current_count: draft.length,
+      min_count: source.length,
+      max_count: source.length,
+      banned_words: bannedWordsForProfile(profiles[0]),
+      section_type: '其他',
+    }),
+  )
+  expect(result.text).toBe(draft)
+})
+it('audits the repaired masked draft once and adopts a valid audit', async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(response('短[[CITE_1]]'))
+    .mockResolvedValueOnce(response('修订稿[[CITE_1]]。'))
+    .mockResolvedValueOnce(response('终审稿[[CITE_1]]。'))
+  vi.stubGlobal('fetch', fetcher)
+  expect((await rewriteBlock('原始稿[1]。')).text).toBe('终审稿[1]。')
+  expect(fetcher).toHaveBeenCalledTimes(3)
+  const audit = JSON.parse(fetcher.mock.calls[2][1].body).messages[1].content
+  expect(audit).toContain(SECOND_PASS_AUDIT_PROMPT.split('\n')[0])
+  expect(audit).toContain('原始稿[[CITE_1]]。')
+  expect(audit).toContain('修订稿[[CITE_1]]。')
+  expect(audit).not.toMatch(/\{\{|修订稿\[1\]/)
+})
+it.each([
+  '无标签',
+  '<rewritten>终审稿。</rewritten>',
+  '<rewritten>终审稿[[CITE_1]][[CITE_1]]。</rewritten>',
+  '<rewritten>明显超出字数范围的终审稿[[CITE_1]]。</rewritten>',
+  null,
+])('keeps the last validated draft on audit failure (%s)', async (output) => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(response('短[[CITE_1]]'))
+    .mockResolvedValueOnce(response('修订稿[[CITE_1]]。'))
+    .mockResolvedValueOnce(
+      output === null
+        ? new Response('', { status: 503 })
+        : Response.json({ choices: [{ message: { content: output } }] }),
+    )
+  vi.stubGlobal('fetch', fetcher)
+  expect((await rewriteBlock('原始稿[1]。')).text).toBe('修订稿[1]。')
+  expect(fetcher).toHaveBeenCalledTimes(3)
+})
+it('propagates cancellation even during the optional audit', async () => {
+  const stop = new AbortController()
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(response('初稿'))
+      .mockImplementationOnce(() => {
+        stop.abort(new Error('暂停'))
+        return response('终稿')
+      }),
+  )
+  await expect(rewriteBlock('原文', true, stop.signal)).rejects.toThrow('暂停')
 })
 it('retries 429 and 5xx with exponential delays', async () => {
   vi.useFakeTimers()

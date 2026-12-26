@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import Dexie from 'dexie'
 import {
   init,
@@ -17,6 +17,8 @@ import {
 import { preset } from '../src/core/llm/reasoning'
 import { parseText } from '../src/core/parser'
 import { profiles } from '../src/prompts'
+import legacyProfile from './fixtures/legacy-cnki-profile.json'
+import v2Profile from './fixtures/v2-conservative-profile.json'
 
 const db = new Dexie('paper-humanizer-db')
 
@@ -26,6 +28,79 @@ beforeEach(async () => {
   await init()
   await db.open()
   for (const table of db.tables) await table.clear()
+})
+
+describe('IndexedDB settings v3', () => {
+  // Unmodified core profile as persisted by release 162075f.
+  const legacy = {
+    prompt: legacyProfile,
+    tolerance: 5,
+    concurrency: 2,
+    routes: {
+      rewrite: {
+        ...preset('Custom'),
+        apiKey: 'test-rewrite',
+        baseUrl: 'https://example.org/v1',
+        model: 'my-model',
+        temperature: 0,
+      },
+      structure: { ...preset('DeepSeek'), model: 'deepseek-chat', apiKey: 'test-structure' },
+    },
+    providerHistory: { rewriteOpenAI: { ...preset('OpenAI'), apiKey: 'test-history' } },
+    proxy: 'https://proxy.example.org',
+    terms: ['Transformer', 'LoRA'],
+    reuseRewriteForStructure: false,
+    secondPassAudit: false,
+  }
+
+  it('refreshes an untouched legacy preset and persists the migration exactly once', async () => {
+    const prefs = db.table('prefs')
+    await prefs.put(legacy, 'settings')
+    await init()
+    const expected = { ...legacy, settingsVersion: 3, prompt: profiles[0], tolerance: 15, concurrency: 1 }
+    expect(profiles[0]).not.toEqual(legacyProfile)
+    expect(useDesk.getState().settings).toMatchObject(expected)
+    await vi.waitFor(async () => expect(await prefs.get('settings')).toMatchObject(expected))
+
+    // Users can explicitly choose the old numeric values and old wording again after migration.
+    const saved = { ...useDesk.getState().settings, prompt: legacyProfile, tolerance: 5, concurrency: 2 }
+    saveSettings(saved)
+    await vi.waitFor(async () => expect(await prefs.get('settings')).toEqual(saved))
+    await init()
+    expect(useDesk.getState().settings).toEqual(saved)
+  })
+
+  it.each([
+    { ...legacyProfile, name: '我的自定义模板' },
+    { ...legacyProfile, global: legacyProfile.global + '\n保留我的领域约定。' },
+    { ...legacyProfile, sections: { ...legacyProfile.sections, 方法: '仅校对方法部分标点。' } },
+  ])('preserves edits and non-default numbers for legacy profile $name', async (prompt) => {
+    const saved = { ...legacy, settingsVersion: 1, prompt, tolerance: 9, concurrency: 3 }
+    await db.table('prefs').put(saved, 'settings')
+    await init()
+    expect(useDesk.getState().settings).toMatchObject({ ...saved, settingsVersion: 3 })
+  })
+
+  it('refreshes the matching v2 preset without rerunning v1 numeric migrations', async () => {
+    const prefs = db.table('prefs')
+    const saved = { ...legacy, settingsVersion: 2, prompt: v2Profile }
+    await prefs.put(saved, 'settings')
+    await init()
+    const expected = { ...saved, settingsVersion: 3, prompt: profiles[2] }
+    expect(v2Profile.name).toBe(profiles[2].name)
+    expect(v2Profile.global).not.toContain('严禁互换数值归属')
+    expect(profiles[2].global).toContain('严禁互换数值归属')
+    expect(useDesk.getState().settings).toMatchObject(expected)
+    await vi.waitFor(async () => expect(await prefs.get('settings')).toMatchObject(expected))
+  })
+
+  it('preserves a v2 preset with even one section edited under the built-in name', async () => {
+    const prompt = { ...v2Profile, sections: { ...v2Profile.sections, 摘要: '自定义摘要要求' } }
+    const saved = { ...legacy, settingsVersion: 2, prompt }
+    await db.table('prefs').put(saved, 'settings')
+    await init()
+    expect(useDesk.getState().settings).toMatchObject({ ...saved, settingsVersion: 3 })
+  })
 })
 
 describe('session-only API key storage', () => {

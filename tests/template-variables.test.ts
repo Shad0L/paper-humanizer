@@ -151,7 +151,9 @@ describe('natural language template variables', () => {
     }
 
     const doc = parseText('引言\n第一段测试正文内容。\n第二段测试正文内容。')
-    for (const profile of profiles) {
+    for (let i = 0; i < profiles.length; i++) {
+      const profile = profiles[i]
+      const tolerance = BUILTIN_PROMPT_PROFILES[i].defaultTolerancePercent
       expect(profile.global).not.toMatch(/\{\{[a-zA-Z0-9_]+\}\}/)
       for (const sec of sections) {
         expect(profile.sections[sec]).not.toMatch(/\{\{[a-zA-Z0-9_]+\}\}/)
@@ -160,7 +162,7 @@ describe('natural language template variables', () => {
           const prompt = buildRewritePrompt(
             block,
             inst,
-            { prompt: profile, terms: ['Transformer'], tolerance: 8 },
+            { prompt: profile, terms: ['Transformer'], tolerance },
             doc.blocks,
           )
           expect(prompt).not.toMatch(/\{\{[^}]+\}\}/)

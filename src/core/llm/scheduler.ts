@@ -1,7 +1,6 @@
 import {
   chosen,
   promptKeys,
-  type Section,
   type Block,
   type PromptProfile,
   type Settings,
@@ -11,7 +10,10 @@ import {
   BUILTIN_PROMPT_PROFILES,
   QUICK_TWEAK_INSTRUCTIONS,
   TEMPLATE_TOKEN_PATTERN,
-  render,
+  REPAIR_PROMPTS,
+  SECOND_PASS_AUDIT_PROMPT,
+  renderPromptTemplate,
+  type PromptTemplateVariables,
   resolveTemplateVariableKey,
   type QuickTweakLabel,
 } from '../../prompts'
@@ -19,7 +21,7 @@ import { applyStructure, structurePrompt } from './skeleton'
 import { complete, extract } from './gateway'
 import { resolveRouteConfig } from './reasoning'
 import { mask } from '../mask'
-import { count, compare } from '../length-guard'
+import { count, compare, clampTolerance } from '../length-guard'
 
 export function isQuickTweakLabel(label: string): label is QuickTweakLabel {
   return Object.prototype.hasOwnProperty.call(QUICK_TWEAK_INSTRUCTIONS, label)
@@ -31,10 +33,7 @@ export function bannedWordsForProfile(profile: PromptProfile): string {
   return builtin.defaultBannedWords.join(builtin.language === 'en' ? ', ' : '、')
 }
 
-export function resolvePrevParagraph(
-  blocks: readonly Block[] | undefined,
-  blockId: string,
-): string {
+export function resolvePrevParagraph(blocks: readonly Block[] | undefined, blockId: string): string {
   if (!blocks || !blocks.length) return ''
   const idx = blocks.findIndex((item) => item.blockId === blockId)
   if (idx <= 0) return ''
@@ -43,75 +42,71 @@ export function resolvePrevParagraph(
   return chosen(prev).trim()
 }
 
-function expandQuickTweakInstruction(
-  instruction: string,
-  meta: {
-    section: Section
-    orig: number
-    min: number
-    max: number
-    tolerance: number
-    prevParagraph: string
-    protectedTerms: string
-    bannedWords: string
-  },
-): string {
-  if (!isQuickTweakLabel(instruction)) return instruction
-  const template = QUICK_TWEAK_INSTRUCTIONS[instruction]
-  const vars: Record<string, string> = {
-    section: meta.section,
-    section_type: meta.section,
-    target: String(meta.orig),
-    orig_count: String(meta.orig),
-    min_count: String(meta.min),
-    max_count: String(meta.max),
-    tolerance: String(meta.tolerance),
-    prev_paragraph: meta.prevParagraph || '（无上一段，当前为该章节首段）',
-    protected_terms:
-      meta.protectedTerms || '（无额外指定专有名词，但仍须保留全部 [[...]] 占位符与既有学术术语）',
-    banned_words: meta.bannedWords || '（未额外指定禁用词）',
+// Normalize legacy profile keys before interpolation. Never scan inserted paper text again.
+function renderTemplate(template: string, vars: PromptTemplateVariables, tolerance: number) {
+  const aliases: Record<string, string> = {
+    section: '{{section_type}}',
+    text: '{{original_text}}',
+    target: '{{orig_count}}',
+    instruction: '{{custom_instruction}}',
+    tolerance: String(tolerance),
   }
-  return template.replace(TEMPLATE_TOKEN_PATTERN, (match, rawKey: string) => {
+  const normalized = template.replace(TEMPLATE_TOKEN_PATTERN, (token, rawKey: string) => {
     const key = resolveTemplateVariableKey(rawKey)
-    return key in vars ? vars[key] : match
+    return Object.hasOwn(aliases, key) ? aliases[key] : token
   })
+  return renderPromptTemplate(normalized, vars)
 }
 
-export function buildRewritePrompt(
-  b: Block,
-  instruction: string,
-  s: Pick<Settings, 'prompt' | 'terms' | 'tolerance'>,
-  blocks?: readonly Block[],
-): string {
+type RewriteSettings = Pick<Settings, 'prompt' | 'terms' | 'tolerance'>
+
+function prepareRewrite(b: Block, instruction: string, s: RewriteSettings, blocks?: readonly Block[]) {
   const original = mask(b.original, s.terms)
   const source = instruction === '改写' ? b.original : chosen(b)
+  // An adopted draft may already have reordered the protected values.
+  const input = source === b.original ? original : mask(source, s.terms)
   const target = count(original.masked)
-  const tol = Math.max(1, Math.min(50, s.tolerance))
-  const min = Math.max(1, Math.round(target * (1 - tol / 100)))
-  const max = Math.max(min, Math.round(target * (1 + tol / 100)))
-  const prevParagraph = resolvePrevParagraph(blocks, b.blockId)
-  const bannedWords = bannedWordsForProfile(s.prompt)
-  const normalizedTerms = [...new Set(s.terms.map((t) => t.trim()).filter(Boolean))].join('、')
-  const expandedInstruction = expandQuickTweakInstruction(instruction, {
-    section: promptKeys[b.section],
-    orig: target,
-    min,
-    max,
-    tolerance: tol,
-    prevParagraph,
-    protectedTerms: normalizedTerms,
-    bannedWords,
-  })
-  return render(s.prompt, {
-    text: mask(source, s.terms).masked,
-    target: String(target),
-    section: promptKeys[b.section],
-    instruction: expandedInstruction,
-    tolerance: String(s.tolerance),
-    prev_paragraph: prevParagraph,
+  const tolerance = clampTolerance(s.tolerance)
+  const margin = Math.floor((target * tolerance) / 100)
+  const section = promptKeys[b.section]
+  const vars: PromptTemplateVariables = {
+    section_type: section,
+    orig_count: target,
+    min_count: Math.max(1, target - margin),
+    max_count: target + margin,
+    prev_paragraph: resolvePrevParagraph(blocks, b.blockId),
     protected_terms: s.terms,
-    banned_words: bannedWords,
-  })
+    banned_words: bannedWordsForProfile(s.prompt),
+    original_text: input.masked,
+    target_text: input.masked,
+    custom_instruction: instruction,
+  }
+  const render = (template: string, extra?: PromptTemplateVariables) =>
+    renderTemplate(template, { ...vars, ...extra }, tolerance)
+  if (isQuickTweakLabel(instruction))
+    vars.custom_instruction = render(QUICK_TWEAK_INSTRUCTIONS[instruction])
+
+  const system = render(s.prompt.global)
+  const user = render(
+    s.prompt.sections[section] + '\n\n【执行指令】{{微调要求}}\n【待处理正文】\n{{待改写原文}}',
+  )
+  return { system, user, render, original, input, source, target }
+}
+
+export function buildRewriteMessages(
+  b: Block,
+  instruction: string,
+  s: RewriteSettings,
+  blocks?: readonly Block[],
+) {
+  const { system, user } = prepareRewrite(b, instruction, s, blocks)
+  return { system, user }
+}
+
+// Keep the text preview compatible with the settings panel.
+export function buildRewritePrompt(...args: Parameters<typeof buildRewriteMessages>): string {
+  const { system, user } = buildRewriteMessages(...args)
+  return system + '\n\n' + user
 }
 
 export async function schedule<T>(
@@ -135,41 +130,55 @@ export async function rewrite(
   progress: (size: number) => void,
   blocks?: readonly Block[],
 ) {
-  const original = mask(b.original, s.terms)
-  const source = task.instruction === '改写' ? b.original : chosen(b)
+  const { system, user, render, original, input, source, target } = prepareRewrite(
+    b,
+    task.instruction,
+    s,
+    blocks,
+  )
   original.validate(source)
-  const target = count(original.masked)
   if (!target) throw Error('此段仅含保护内容，请锁定该段。')
-  let prompt = buildRewritePrompt(b, task.instruction, s, blocks)
   const route = resolveRouteConfig(s, 'rewrite')
-  let size = 0,
-    thought = ''
-  for (let i = 0; ; i++) {
-    const reply = await complete(route, prompt, s.proxy, signal, (chunk) => {
-      size += chunk.length
-      progress(size)
-    })
-    const masked = extract(reply.text)
-    const text = original.restore(masked)
-    thought += reply.thought + '\n'
-    const stats = compare(target, count(masked), s.tolerance)
-    if (!stats.excess || i === 1) return { text, thought: thought.trim() }
-    prompt +=
-      '\n上一版：' +
-      masked +
-      '\n上一版计 ' +
-      stats.after +
-      ' 字。请优先精准' +
-      (stats.delta > 0 ? '压缩' : '扩写') +
-      '至 ' +
-      target +
-      ' 字左右（不计占位符），保持所有占位符与输出标签不变。'
+  let size = 0
+  const thoughts: string[] = []
+  function onDelta(chunk: string) {
+    size += chunk.length
+    progress(size)
   }
+  async function runPass(user: string, retries?: number) {
+    const reply = await complete(route, { system, user }, s.proxy, signal, onDelta, retries)
+    signal.throwIfAborted()
+    const masked = extract(reply.text)
+    const text = input.restore(masked)
+    if (reply.thought) thoughts.push(reply.thought)
+    return { masked, text, stats: compare(target, count(masked), s.tolerance) }
+  }
+
+  let draft = await runPass(user)
+  function followUp(template: string) {
+    return render(template, { draft_text: draft.masked, current_count: draft.stats.after })
+  }
+  if (draft.stats.excess) {
+    const template =
+      draft.stats.delta > 0 ? REPAIR_PROMPTS.compressToRange : REPAIR_PROMPTS.expandToRange
+    draft = await runPass(followUp(template))
+  }
+  if (s.secondPassAudit !== false) {
+    try {
+      const audited = await runPass(followUp(SECOND_PASS_AUDIT_PROMPT), 0)
+      if (!audited.stats.excess || Math.abs(audited.stats.delta) <= Math.abs(draft.stats.delta))
+        draft = audited
+    } catch {
+      // Keep the validated draft on audit failure, but never swallow a pause or cancellation.
+      signal.throwIfAborted()
+    }
+  }
+  return { text: draft.text, thought: thoughts.join('\n').trim() }
 }
 
 export async function classify(blocks: Block[], s: Settings, signal: AbortSignal) {
   const { text } = await complete(
-    resolveRouteConfig(s, 'structure'),
+    { ...resolveRouteConfig(s, 'structure'), temperature: 0.1 },
     structurePrompt(blocks, s.terms),
     s.proxy,
     signal,

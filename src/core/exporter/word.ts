@@ -33,6 +33,29 @@ function distribute(nodes: Element[], value: string, edits: Edits) {
 function space(node: Element) {
   node.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve')
 }
+function runProperties(run: Element) {
+  return Array.from(run.children).find((child) => child.namespaceURI === W && child.localName === 'rPr')
+}
+function isScript(props?: Element) {
+  const align = props?.getElementsByTagNameNS(W, 'vertAlign')[0]?.getAttributeNS(W, 'val')
+  return align === 'superscript' || align === 'subscript'
+}
+function bodyProperties(run: Element, props: Element) {
+  let paragraph = run.parentElement
+  while (paragraph && paragraph.localName !== 'p') paragraph = paragraph.parentElement
+  if (paragraph) {
+    for (const candidate of paragraph.getElementsByTagNameNS(W, 'rPr')) {
+      if (
+        candidate.parentElement?.localName === 'r' &&
+        !candidate.getElementsByTagNameNS(W, 'vertAlign').length
+      )
+        return candidate
+    }
+  }
+  const clean = props.cloneNode(true) as Element
+  for (const align of Array.from(clean.getElementsByTagNameNS(W, 'vertAlign'))) align.remove()
+  return clean
+}
 export async function exportWord(
   data: ArrayBuffer,
   doc: DocumentAST,
@@ -81,22 +104,26 @@ export async function exportWord(
   const runs = new Set<Element>()
   for (const [t, parts] of edits) {
     if (!parts.some(([op]) => op)) continue
-    if (!track) {
+    const run = t.parentElement!
+    // Split script runs in place, even without tracking, so the insertion stays at its diff offset.
+    if (!track && !isScript(runProperties(run))) {
       t.textContent = parts
         .filter(([op]) => op !== -1)
         .map(([, s]) => s)
         .join('')
       space(t)
-    } else runs.add(t.parentElement!)
+    } else runs.add(run)
   }
   for (const run of runs) {
     if (run.localName !== 'r') throw Error('不支持的文本节点结构')
-    const props = Array.from(run.children).find((child) => child.localName === 'rPr')
+    const props = runProperties(run)
+    const insertedProps = props && isScript(props) ? bodyProperties(run, props) : props
     function append(op: number, node: Element) {
       const r = run.cloneNode(false) as Element
-      if (props) r.append(props.cloneNode(true))
+      const style = op === 1 ? insertedProps : props
+      if (style) r.append(style.cloneNode(true))
       r.append(node)
-      if (!op) {
+      if (!track || !op) {
         run.before(r)
         return
       }
@@ -115,6 +142,7 @@ export async function exportWord(
         continue
       }
       for (const [op, s] of parts) {
+        if (!track && op === -1) continue
         const t = xml.createElementNS(W, op < 0 ? 'w:delText' : 'w:t')
         space(t)
         t.textContent = s

@@ -23,6 +23,8 @@ import {
 } from '../core/types'
 import { useDesk, saveSettings, errorMessage } from '../store'
 import {
+  DEFAULT_TEMPERATURE,
+  canSetTemperature,
   presets,
   preset,
   isStructureReusingRewrite,
@@ -417,6 +419,25 @@ export function SettingsPanel({
                   </select>
                 </label>
               </div>
+              {role === 'rewrite' && (
+                <label>
+                  改写温度 · {c.temperature ?? DEFAULT_TEMPERATURE}
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={c.temperature ?? DEFAULT_TEMPERATURE}
+                    disabled={!canSetTemperature(c)}
+                    onChange={(e) => config({ temperature: +e.target.value })}
+                  />
+                  <span className="hint">
+                    {canSetTemperature(c)
+                      ? '温度越高，措辞变化通常越大。结构识别单独使用低温度。'
+                      : '当前模型或推理设置下不发送采样参数。'}
+                  </span>
+                </label>
+              )}
             </>
           )}
 
@@ -465,7 +486,7 @@ export function SettingsPanel({
             <input
               type="range"
               min="3"
-              max="15"
+              max="35"
               value={s.tolerance}
               onChange={(e) => update({ ...s, tolerance: +e.target.value })}
             />
@@ -473,6 +494,15 @@ export function SettingsPanel({
           <p className="hint">
             字数统计不含保护内容。字数超限时自动触发一次定向修复，仍超限的段落以黄色或红色徽章标出。
           </p>
+          <label className="inline-check">
+            <input
+              type="checkbox"
+              checked={s.secondPassAudit ?? true}
+              onChange={(e) => update({ ...s, secondPassAudit: e.target.checked })}
+            />
+            <span>开启二轮去 AI 自检</span>
+          </label>
+          <p className="hint">每段额外调用一次改写模型。自检失败时保留上一稿。</p>
           <label>
             并发段落数 · {s.concurrency}
             <input
@@ -483,6 +513,7 @@ export function SettingsPanel({
               onChange={(e) => update({ ...s, concurrency: +e.target.value })}
             />
           </label>
+          <p className="hint">设为 1 时按顺序改写，下一段可参考上一段的最新结果。</p>
           <label>
             专有名词保护词表
             <textarea

@@ -4,6 +4,7 @@ import {
   presets,
   isStructureReusingRewrite,
   resolveRouteConfig,
+  requestFor,
 } from '../src/core/llm/reasoning'
 import { diagnose, diagnoseDetail, testConnection } from '../src/core/llm/gateway'
 import {
@@ -19,7 +20,12 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
   return {
     routes: {
       rewrite: { ...preset('OpenAI'), apiKey: 'sk-rewrite-key', model: 'gpt-4o-mini', effort: 'medium' },
-      structure: { ...preset('DeepSeek'), apiKey: 'sk-struct-key', model: 'deepseek-chat', effort: 'off' },
+      structure: {
+        ...preset('DeepSeek'),
+        apiKey: 'sk-struct-key',
+        model: 'deepseek-chat',
+        effort: 'off',
+      },
     },
     reuseRewriteForStructure: true,
     proxy: '',
@@ -63,6 +69,57 @@ describe('structure model reuse and empty default Model ID', () => {
     for (const provider of allProviders) {
       expect(preset(provider).model).toBe('')
     }
+  })
+})
+
+describe('provider message formats and sampling', () => {
+  const pair = { system: '全局指令', user: '正文' }
+  const user = { role: 'user', content: pair.user }
+  it.each(['OpenAI', 'DeepSeek', 'Grok', 'Kimi', 'Custom'] as const)(
+    'sends separate roles and defaults for %s',
+    (provider) => {
+      const c = { ...preset(provider), model: 'test', baseUrl: 'https://example.org' }
+      expect(requestFor(c, pair).body).toMatchObject({
+        messages: [{ role: 'system', content: pair.system }, user],
+        temperature: 0.9,
+        top_p: 0.95,
+      })
+      expect(requestFor({ ...c, temperature: 0, top_p: 0.75 }, pair.user).body).toMatchObject({
+        messages: [user],
+        temperature: 0,
+        top_p: 0.75,
+      })
+    },
+  )
+
+  it('uses top-level Claude and Gemini instructions only for paired input', () => {
+    const claude = { ...preset('Claude'), model: 'claude-sonnet-4-6' }
+    expect(requestFor(claude, pair).body).toMatchObject({
+      system: pair.system,
+      messages: [user],
+      temperature: 0.9,
+    })
+    expect(requestFor(claude, pair.user).body).not.toHaveProperty('system')
+    expect(requestFor(claude, pair).body).not.toHaveProperty('top_p')
+    expect(requestFor({ ...claude, model: 'claude-haiku-4-5' }, pair).body).toHaveProperty(
+      'temperature',
+      0.9,
+    )
+    for (const model of ['claude-opus-4-7', 'claude-sonnet-5', 'claude-mythos-preview']) {
+      const { body } = requestFor({ ...claude, model }, pair)
+      expect(body).not.toHaveProperty('temperature')
+      expect(body).not.toHaveProperty('top_p')
+    }
+    const gemini = { ...preset('Gemini'), model: 'gemini-2.5-flash' }
+    expect(requestFor(gemini, pair).body).toMatchObject({
+      systemInstruction: { parts: [{ text: pair.system }] },
+      contents: [{ role: 'user', parts: [{ text: pair.user }] }],
+      generationConfig: { temperature: 0.9, topP: 0.95 },
+    })
+    expect(requestFor(gemini, pair.user).body).not.toHaveProperty('systemInstruction')
+    const reasoning = requestFor({ ...gemini, effort: 'medium' }, pair)
+    expect(reasoning.body).not.toHaveProperty('generationConfig.temperature')
+    expect(reasoning.body).not.toHaveProperty('generationConfig.topP')
   })
 })
 
@@ -134,9 +191,7 @@ describe('dynamic /models API parsing, caching, and error fallback', () => {
       void _url
       void _init
       return Response.json({
-        models: [
-          { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
-        ],
+        models: [{ name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] }],
       })
     })
     vi.stubGlobal('fetch', gemNet)
@@ -173,7 +228,10 @@ describe('dynamic /models API parsing, caching, and error fallback', () => {
   it('classifies /models fetch failures (401, 404, CORS) and guides fallback to manual input', async () => {
     const cfg = { ...preset('OpenAI'), apiKey: 'sk-bad' }
 
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('Unauthorized', { status: 401 })))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('Unauthorized', { status: 401 })),
+    )
     const r401 = await fetchModels(cfg, '', new AbortController().signal)
     expect(r401.ok).toBe(false)
     if (!r401.ok) {
@@ -181,7 +239,10 @@ describe('dynamic /models API parsing, caching, and error fallback', () => {
       expect(r401.message).toContain('手动输入')
     }
 
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('Not Found', { status: 404 })))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('Not Found', { status: 404 })),
+    )
     const r404 = await fetchModels(cfg, '', new AbortController().signal)
     expect(r404.ok).toBe(false)
     if (!r404.ok) {

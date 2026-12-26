@@ -1,4 +1,8 @@
-const marker = /\[\[[^\]\r\n]+\]\]/g
+const marker = /\[\[[^[\]\r\n]+\]\]/g
+const orphan = /\[\[|\]\]/
+function signature(entries: { type: string; value: string }[]) {
+  return JSON.stringify(entries.map(({ type, value }) => JSON.stringify([type, value])).sort())
+}
 const rules: [string, RegExp][] = [
   ['NODE', marker],
   [
@@ -15,7 +19,8 @@ const rules: [string, RegExp][] = [
   ],
   [
     'STAT',
-    /(?:(?<![A-Za-z])(?:[pPrRtTzZFnNβ]|χ²|[0-9]+%\s*CI)\s*)?(?:(?:[<>]=?|[=≤≥±≈])\s*)?[+\-−]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?:\s*±\s*\d+(?:\.\d+)?)?(?:\s*[%％‰°])?/g,
+    // Apply the boundary even without a statistic name. F1 and R2 are identifiers, unlike F = 1.
+    /(?<![A-Za-z0-9_])(?<!\d\.)(?:(?:[pPrRtTzZFnN](?!\d)|β|χ²)\s*)?(?:(?:[<>]=?|[=≤≥±≈])\s*)?[+\-−]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?:\s*±\s*\d+(?:\.\d+)?)?(?:\s*(?:[%％](?:\s*CI(?![A-Za-z]))?|[‰°]))?/g,
   ],
 ]
 export function mask(text: string, terms: string[] = []) {
@@ -48,24 +53,33 @@ export function mask(text: string, terms: string[] = []) {
       return { ...s, token }
     })
   masked += text.slice(pos)
-  const signature = JSON.stringify(entries.map((e) => [e.type, e.value]))
+  // Word writes text into the gaps between fixed source objects, in document order.
+  const nodes = entries.filter((entry) => entry.type === 'NODE')
+  const nodeOrderError = 'Word 对象占位符（[[NODE_*]]）必须保持原有先后顺序。'
   function validate(result: string) {
+    const actual = mask(result, terms).entries
     if (
       !result.trim() ||
-      JSON.stringify(mask(result, terms).entries.map((e) => [e.type, e.value])) !== signature
+      orphan.test(result.replace(marker, ' ')) ||
+      signature(actual) !== signature(entries)
     )
       throw Error('保护内容发生变化，请核对引用、公式、数值和术语。')
+    const actualNodes = actual.filter((entry) => entry.type === 'NODE')
+    if (nodes.some((node, i) => node.value !== actualNodes[i].value)) throw Error(nodeOrderError)
   }
   function restore(output: string) {
-    const found = output.match(marker) ?? []
-    if (
-      found.length !== entries.length ||
-      entries.some((e, i) => found[i] !== e.token) ||
-      /\[\[|\]\]/.test(output.replace(marker, ''))
-    )
-      throw Error('占位符缺失、重复、错序或被篡改。已拦截本次结果。')
-    let i = 0
-    const result = output.replace(marker, () => entries[i++].value)
+    const remaining = new Map(entries.map((entry) => [entry.token, entry]))
+    let nextNode = 0
+    const error = '占位符缺失、重复或被篡改。已拦截本次结果。'
+    if (orphan.test(output.replace(marker, ' '))) throw Error(error)
+    const result = output.replace(marker, (token) => {
+      const entry = remaining.get(token)
+      if (!entry) throw Error(error)
+      if (entry.type === 'NODE' && entry !== nodes[nextNode++]) throw Error(nodeOrderError)
+      remaining.delete(token)
+      return entry.value
+    })
+    if (remaining.size) throw Error(error)
     validate(result)
     return result
   }

@@ -76,7 +76,9 @@ export interface PromptProfile {
   sections: Record<Section, string>
 }
 export interface Settings {
+  settingsVersion?: number
   routes: Record<'structure' | 'rewrite', ProviderConfig>
+  secondPassAudit?: boolean
   autoStructure?: boolean
   reuseRewriteForStructure?: boolean
   sessionOnlyApiKeys?: boolean

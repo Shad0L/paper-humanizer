@@ -1,7 +1,7 @@
 import Dexie, { type Table } from 'dexie'
 import { create } from 'zustand'
 import { COPY } from '../config/copy'
-import { preset, resolveRouteConfig } from '../core/llm/reasoning'
+import { DEFAULT_TEMPERATURE, preset, resolveRouteConfig } from '../core/llm/reasoning'
 import { classify, rewrite, schedule } from '../core/llm/scheduler'
 import {
   buildSamplePaper,
@@ -12,7 +12,15 @@ import {
   type SampleLang,
 } from '../core/samples'
 import { profiles } from '../prompts'
-import type { DocumentAST, Block, HeadingLevel, Settings, RewriteTask } from '../core/types'
+import {
+  sections,
+  type DocumentAST,
+  type Block,
+  type HeadingLevel,
+  type Settings,
+  type RewriteTask,
+  type PromptProfile,
+} from '../core/types'
 import {
   applyApiKeys,
   clearLegacyLocalStorageKeys,
@@ -49,15 +57,21 @@ const db = new Dexie('paper-humanizer-db') as Dexie & {
   prefs: Table<Settings | string | number, string>
 }
 db.version(1).stores({ sessions: 'doc.id', sources: '', prefs: '' })
+const SETTINGS_VERSION = 3
 const defaults: Settings = {
-  routes: { structure: preset('DeepSeek'), rewrite: preset('OpenAI') },
+  settingsVersion: SETTINGS_VERSION,
+  routes: {
+    structure: preset('DeepSeek'),
+    rewrite: { ...preset('OpenAI'), temperature: DEFAULT_TEMPERATURE },
+  },
   autoStructure: true,
   reuseRewriteForStructure: true,
   sessionOnlyApiKeys: false,
   terms: [],
   proxy: '',
-  tolerance: 5,
-  concurrency: 2,
+  tolerance: 15,
+  concurrency: 1,
+  secondPassAudit: true,
   prompt: profiles[0],
 }
 // The empty view has no document key and is never stored in the library.
@@ -72,6 +86,24 @@ function inLibrary({ doc }: Snapshot) {
     doc.blocks.some((block) => block.versions.some((version) => version.label !== '示例改写'))
   )
 }
+// Length and FNV-1a checksum of each shipped profile (UTF-16 code units).
+// Include every section so even a single edited rule under a built-in name is kept.
+const legacyProfiles = new Set([
+  '5092-781e55b4', '11949-918826d3', '3318-a2f18c99', // c31763b
+  '5307-b8b6a58f', '11990-c2db5b64', '3708-5ba1efc', // b01ab73
+  '4743-e98688ff', '11062-beea9b94', '3136-d9ea7c1c', // 162075f
+  '6658-b2413fb3', '14485-1f3681f', '3177-c7f9874f', // before the NODE ordering rule
+  '7321-a6036759', '15527-86f265ee', '4185-49ae5d24', // v2, before semantic and footnote safeguards
+])
+function migratePrompt(prompt: PromptProfile): PromptProfile {
+  const builtin = profiles.find((p) => p.name === prompt.name)
+  if (!builtin) return prompt
+  const text = JSON.stringify([prompt.name, prompt.global, ...sections.map((k) => prompt.sections?.[k])])
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193)
+  const key = text.length + '-' + (hash >>> 0).toString(16)
+  return legacyProfiles.has(key) ? builtin : prompt
+}
 function normalizeSettings(raw?: Settings): Settings {
   if (!raw) return defaults
   const merged: Settings = {
@@ -79,10 +111,24 @@ function normalizeSettings(raw?: Settings): Settings {
     ...raw,
     routes: {
       structure: { ...defaults.routes.structure, ...raw.routes?.structure },
-      rewrite: { ...defaults.routes.rewrite, ...raw.routes?.rewrite },
+      rewrite: {
+        ...defaults.routes.rewrite,
+        ...raw.routes?.rewrite,
+        temperature: raw.routes?.rewrite?.temperature ?? DEFAULT_TEMPERATURE,
+      },
     },
     reuseRewriteForStructure: raw.reuseRewriteForStructure ?? true,
+    secondPassAudit: raw.secondPassAudit ?? true,
     sessionOnlyApiKeys: raw.sessionOnlyApiKeys ?? false,
+  }
+  const version = raw.settingsVersion ?? 1
+  if (version < 2) {
+    if (raw.tolerance === 5) merged.tolerance = defaults.tolerance
+    if (raw.concurrency === 2) merged.concurrency = defaults.concurrency
+  }
+  if (version < SETTINGS_VERSION) {
+    merged.settingsVersion = SETTINGS_VERSION
+    merged.prompt = raw.prompt ? migratePrompt(raw.prompt) : defaults.prompt
   }
   if (merged.sessionOnlyApiKeys) {
     const sessionKeys = loadSessionApiKeys()

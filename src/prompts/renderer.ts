@@ -3,7 +3,15 @@ import {
   type PromptProfile as CorePromptProfile,
   type Section as CoreSection,
 } from '../core/types'
-import { BUILTIN_PROMPT_PROFILES } from './profiles'
+import {
+  BUILTIN_PROMPT_PROFILES,
+  FIDELITY_EN,
+  FIDELITY_ZH,
+  NODE_RULE_EN,
+  NODE_RULE_ZH,
+  PLACEHOLDER_ORDER_EN,
+  PLACEHOLDER_ORDER_ZH,
+} from './profiles'
 import {
   CORE_SECTION_TO_KEY,
   REWRITABLE_SECTION_KEYS,
@@ -445,30 +453,35 @@ export const variables = TEMPLATE_VARIABLE_DEFS.map((item) => item.label)
 export function toCorePromptProfile(profile: PromptProfile): CorePromptProfile {
   const fallbackOther =
     profile.language === 'en'
-      ? `[Section: General Academic Body — Balanced Naturalization]
+      ? `[Section: General Academic Body — Heavy Structural Restructuring]
 Instructions:
-1. Keep the paragraph's core analytical claims and evidence intact while removing AI clichés, uniform sentence pacing, and heavy nominalizations.
-2. Vary sentence length naturally and avoid repeating the opening structure of the preceding paragraph ({{上一段内容}}).
-3. Keep word count (excluding [[...]]) strictly within [{{最少字数}}, {{最多字数}}] (original: {{原文字数}}), preserve every [[...]] placeholder verbatim in exact original order, protect {{保护词表}}, and exclude {{禁用词表}}.
-4. Output ONLY inside <rewritten>...</rewritten> with zero commentary outside the tags.`
+1. Shift the opening entry angle only when the source supports it. Lead with an existing claim or constraint, and vary the opening from the preceding paragraph ({{上一段内容}}). ${FIDELITY_EN}
+2. Break symmetrical clauses, parallel triplets, and uniform sentence pacing: pair crisp 5–13 word declarative claims with denser 22–36 word analytical sentences detailing mechanism, evidence, or boundary conditions.
+3. De-rhetorize glossy LLM sheen ("intricate", "nuanced", "ever-evolving", "serves as a", "it is evident that") and strip abstract wrap-up tails (", thereby highlighting...", ", underscoring...", ", paving the way for..."); close cleanly on a concrete mechanism, example, or scope limit.
+4. Do not inject fresh signpost clutter ("notably", "importantly", "crucially", "furthermore", "moreover"); connect ideas through shared domain nouns and explicit causal or contrastive verbs.
+5. Keep word count (excluding [[...]]) strictly within [{{最少字数}}, {{最多字数}}] (original: {{原文字数}}). Preserve every [[...]] placeholder verbatim and exactly once. ${PLACEHOLDER_ORDER_EN} Protect {{保护词表}}, and exclude {{禁用词表}}.
+6. Output ONLY inside <rewritten>...</rewritten> with zero commentary outside the tags.`
       : profile.language === 'bilingual'
         ? `【当前章节：其他正文（保守均衡润色）】
-1. 严格遵循原文语种与原有论证顺序，仅微创消除机械衔接词、名物化拖沓表达与工整排比，拒绝为改而改。
+1. 严格遵循原文语种与原有论证顺序，仅微创消除机械衔接词、名物化拖沓表达与工整排比，拒绝为改而改。${FIDELITY_ZH}
 2. 对照上一段（{{上一段内容}}）避免段首句式撞车，保持客观克制的学术表达。
-3. 严控字数（不含 [[...]]）在 [{{最少字数}}, {{最多字数}}]（原文 {{原文字数}}），原序精确保留全部 [[...]] 占位符，保护 {{保护词表}}，避开 {{禁用词表}}。
+3. 严控字数（不含 [[...]]）在 [{{最少字数}}, {{最多字数}}]（原文 {{原文字数}}）；所有 [[...]] 占位符必须逐字原样保留且精确出现一次。${PLACEHOLDER_ORDER_ZH}保护 {{保护词表}}，避开 {{禁用词表}}。
 4. 仅输出 <rewritten>...</rewritten> 包裹的正文，标签外不输出任何解释前缀。`
-        : `【当前章节：其他正文（中度去 AI 改写）】
-1. 针对非标准章节标题下的常规学术段落，保持核心论点与事实边界不变，重点打破句长均匀性、清理名物化空壳句与机械连接词。
-2. 参考上一段（{{上一段内容}}）错开段首起手句型，不强行补写段尾升华总结。
-3. 严控字数（不含 [[...]]）在 [{{最少字数}}, {{最多字数}}]（原文 {{原文字数}}），原序精确保留全部 [[...]] 占位符，保护 {{保护词表}}，避开 {{禁用词表}}。
-4. 仅输出 <rewritten>...</rewritten> 包裹的正文，标签外不输出任何解释前缀。`
+        : `【当前章节：其他正文（重度结构重构，去修辞降维）】
+执行要求：
+1. 改变首句切入点时，先核对原文的核心判断与限定条件。可将已有论点前置，并参考上一段（{{上一段内容}}）调整起手句型。${FIDELITY_ZH}
+2. 打散对称分句和过长的复合句。短句表达核心判断，展开句交代限定条件或因果机制。若单独成句会改变论点，保留原有逻辑关系。
+3. 去修辞降维并剔除段末抽象总结句：禁用文学化隐喻与虚高评价（如“诗意/回响/审美观照/交融/升华为/深层结构上/不止于……更在于……”），砍掉段末四平八稳的意义升华尾巴，用平实克制的学术白话在具体事实、机制环节或适用边界处干脆收束。
+4. 杜绝新造现代 LLM 高频口癖：严禁顺手塞入“由此、进而、从而、实则、并非偶然、根源在于、不难看出、展现出、呈现出”等连接词粘合句子，且段内不得反复使用同一转折词。
+5. 严格锚定字数（不含 [[...]]）在 [{{最少字数}}, {{最多字数}}]（原文 {{原文字数}}）；所有 [[...]] 占位符必须逐字原样保留且精确出现一次。${PLACEHOLDER_ORDER_ZH}保护 {{保护词表}}，清零 {{禁用词表}}。
+6. 仅输出 <rewritten>...</rewritten> 包裹的正文，标签外不输出任何解释前缀。`
 
   const skipRef =
     profile.language === 'en'
       ? `[Section: References — Locked by Default]
-Reference entries are locked by default. Only if explicitly invoked: limit edits strictly to whitespace or punctuation normalization. Never alter authors, publication years, titles, venues, DOIs, or any [[...]] placeholder, keep length within [{{最少字数}}, {{最多字数}}] (original: {{原文字数}}), and output ONLY inside <rewritten>...</rewritten>.`
+Reference entries are locked by default. Only if explicitly invoked: limit edits strictly to whitespace or punctuation normalization. Never alter authors, publication years, titles, venues, DOIs, or any [[...]] placeholder. ${NODE_RULE_EN} Keep length within [{{最少字数}}, {{最多字数}}] (original: {{原文字数}}), and output ONLY inside <rewritten>...</rewritten>.`
       : `【当前章节：参考文献（默认锁定跳过）】
-参考文献条目默认锁定不参与改写。仅在用户显式解锁并调用时：只允许做极少量的标点或空格规范化，严禁改动作者、年份、题名、期刊/出版社、卷期页码、{{保护词表}} 或任何 [[...]] 占位符；字数保持在 [{{最少字数}}, {{最多字数}}]（原文 {{原文字数}}），仅在 <rewritten>...</rewritten> 内输出，不附带任何说明。`
+参考文献条目默认锁定不参与改写。仅在用户显式解锁并调用时：只允许做极少量的标点或空格规范化，严禁改动作者、年份、题名、期刊/出版社、卷期页码、{{保护词表}} 或任何 [[...]] 占位符。${NODE_RULE_ZH}字数保持在 [{{最少字数}}, {{最多字数}}]（原文 {{原文字数}}），仅在 <rewritten>...</rewritten> 内输出，不附带任何说明。`
 
   const coreSections = {} as Record<CoreSection, string>
   for (const sec of CORE_SECTIONS) {

@@ -1,5 +1,5 @@
 import { COPY } from '../../config/copy'
-import { requestFor } from './reasoning'
+import { requestFor, type PromptInput } from './reasoning'
 import type { ProviderConfig } from '../types'
 export type Reply = { text: string; thought: string }
 export type DiagnosticCode = 'auth' | 'not_found' | 'rate_limit' | 'network' | 'server' | 'unknown'
@@ -109,7 +109,7 @@ function wait(ms: number, signal: AbortSignal) {
 }
 export async function complete(
   c: ProviderConfig,
-  prompt: string,
+  prompt: PromptInput,
   proxy: string,
   signal: AbortSignal,
   onDelta?: (s: string) => void,
