@@ -136,15 +136,15 @@ describe('Chinese / non-standard DOCX parsing & section classification regressio
       '2026 年 12 月',
     ]) {
       const b = byText(coverText)
-      expect(b.section).toBe('其他')
+      expect(b.section).toBe('other')
       expect(b.locked).toBe(true)
       expect(b.selected).toBe(false)
     }
-    expect(byText('2026 年 12 月').style.heading).toBeUndefined()
+    expect(byText('2026 年 12 月').headingLevel).toBeUndefined()
 
     // 2. Abstract & keywords
     const abstractBlock = byText('摘要：本文结合大学阶段')
-    expect(abstractBlock.section).toBe('摘要')
+    expect(abstractBlock.section).toBe('abstract')
     expect(abstractBlock.locked).toBe(false)
 
     const keywordsBlock = byText('关键词：自我认同')
@@ -159,39 +159,36 @@ describe('Chinese / non-standard DOCX parsing & section classification regressio
     const hConcl = byText('四、结语')
     const hRef = byText('参考文献')
 
-    expect(h1a.style.heading).toBe(1)
-    expect(h1b.style.heading).toBe(1)
-    expect(h2.style.heading).toBe(2)
-    expect(h1c.style.heading).toBe(1)
-    expect(hConcl.style.heading).toBe(1)
-    expect(hRef.style.heading).toBe(1)
+    expect(h1a.headingLevel).toBe(1)
+    expect(h1b.headingLevel).toBe(1)
+    expect(h2.headingLevel).toBe(2)
+    expect(h1c.headingLevel).toBe(1)
+    expect(hConcl.headingLevel).toBe(1)
+    expect(hRef.headingLevel).toBe(1)
 
     // 4. Body paragraphs after 摘要/关键词 MUST NOT stay in 摘要
     const body1 = byText('在进入大学之前')
     const body2 = byText('第一次真正意识到自我并非既定实体')
     const body3 = byText('经过这一学期的研讨与写作训练')
     for (const body of [body1, body2, body3]) {
-      expect(body.section).toBe('其他')
-      expect(body.section).not.toBe('摘要')
+      expect(body.section).toBe('other')
+      expect(body.section).not.toBe('abstract')
       expect(body.locked).toBe(false)
       expect(body.selected).toBe(true)
     }
-    expect(body1.style.headingTitle).toBe('一、曾经的我：被外部坐标定义的阶段')
-    expect(body2.style.headingTitle).toBe('二、被忽略的面貌：日常经验中的裂隙')
-    expect(body3.style.headingTitle).toBe('三、今天的回答：在对话中重新定位')
 
     // 5. 四、结语 -> 结论; 参考文献 + [1]-[4] -> 参考文献 & locked
-    expect(hConcl.section).toBe('结论')
+    expect(hConcl.section).toBe('conclusion')
     expect(hConcl.locked).toBe(true)
     const conclBody = byText('自我认同不是一次性的静态结论')
-    expect(conclBody.section).toBe('结论')
+    expect(conclBody.section).toBe('conclusion')
     expect(conclBody.locked).toBe(false)
 
-    expect(hRef.section).toBe('参考文献')
+    expect(hRef.section).toBe('references')
     expect(hRef.locked).toBe(true)
     for (const refMarker of ['[1] 吉登斯', '[2] 泰勒', '[3] 费孝通', '[4] 项飙']) {
       const refBlock = byText(refMarker)
-      expect(refBlock.section).toBe('参考文献')
+      expect(refBlock.section).toBe('references')
       expect(refBlock.locked).toBe(true)
       expect(refBlock.selected).toBe(false)
     }
@@ -210,11 +207,11 @@ describe('Chinese / non-standard DOCX parsing & section classification regressio
       CHINESE_WORD_STYLES_XML,
     )
     const doc = await parseDocx(data, 'inheritance.docx')
-    expect(doc.blocks[0].style.heading).toBe(1)
-    expect(doc.blocks[2].style.heading).toBe(3)
-    expect(doc.blocks[4].style.heading).toBe(2)
+    expect(doc.blocks[0].headingLevel).toBe(1)
+    expect(doc.blocks[2].headingLevel).toBe(3)
+    expect(doc.blocks[4].headingLevel).toBe(2)
     // Normal styleId="1" MUST NOT be misclassified as heading 1
-    expect(doc.blocks[1].style.heading).toBeUndefined()
+    expect(doc.blocks[1].headingLevel).toBeUndefined()
     expect(doc.blocks[1].locked).toBe(false)
   })
 
@@ -229,10 +226,10 @@ describe('Chinese / non-standard DOCX parsing & section classification regressio
       CHINESE_WORD_STYLES_XML,
     )
     const docA = await parseDocx(noKwWithHeading, 'no-kw-heading.docx')
-    expect(docA.blocks[0].section).toBe('摘要')
-    expect(docA.blocks[1].style.heading).toBe(1)
-    expect(docA.blocks[1].section).toBe('其他')
-    expect(docA.blocks[2].section).toBe('其他')
+    expect(docA.blocks[0].section).toBe('abstract')
+    expect(docA.blocks[1].headingLevel).toBe(1)
+    expect(docA.blocks[1].section).toBe('other')
+    expect(docA.blocks[2].section).toBe('other')
     expect(docA.blocks[2].locked).toBe(false)
 
     // Case B: Missing Keywords and no headings -> > 2 paragraphs trips safety valve
@@ -245,9 +242,9 @@ describe('Chinese / non-standard DOCX parsing & section classification regressio
       ].join('\n'),
       'paste',
     )
-    expect(docB.blocks[1].section).toBe('摘要')
-    expect(docB.blocks[2].section).toBe('摘要')
-    expect(docB.blocks[3].section).toBe('其他')
+    expect(docB.blocks[1].section).toBe('abstract')
+    expect(docB.blocks[2].section).toBe('abstract')
+    expect(docB.blocks[3].section).toBe('other')
 
     // Case C: Missing Keywords and no headings -> > 800 chars trips safety valve
     const longAbstract = '摘要：' + '这是一段用于测试摘要安全阀机制的长文本内容。'.repeat(45)
@@ -255,8 +252,8 @@ describe('Chinese / non-standard DOCX parsing & section classification regressio
       [longAbstract, '紧随超长摘要之后的独立正文段落应当自动退出摘要。'].join('\n'),
       'paste',
     )
-    expect(docC.blocks[0].section).toBe('摘要')
-    expect(docC.blocks[1].section).toBe('其他')
+    expect(docC.blocks[0].section).toBe('abstract')
+    expect(docC.blocks[1].section).toBe('other')
   })
 
   it('recognizes fallback Chinese numbering headings and expanded academic section keywords in plain text', () => {
@@ -273,20 +270,20 @@ describe('Chinese / non-standard DOCX parsing & section classification regressio
       ].join('\n'),
       'paste',
     )
-    expect(doc.blocks[0].style.heading).toBe(1)
-    expect(doc.blocks[0].section).toBe('引言')
-    expect(doc.blocks[1].section).toBe('引言')
+    expect(doc.blocks[0].headingLevel).toBe(1)
+    expect(doc.blocks[0].section).toBe('introduction')
+    expect(doc.blocks[1].section).toBe('introduction')
 
-    expect(doc.blocks[2].style.heading).toBe(1)
-    expect(doc.blocks[2].section).toBe('文献综述')
-    expect(doc.blocks[3].section).toBe('文献综述')
-    expect(doc.blocks[4].style.heading).toBe(2)
-    expect(doc.blocks[4].section).toBe('文献综述')
-    expect(doc.blocks[5].section).toBe('文献综述')
+    expect(doc.blocks[2].headingLevel).toBe(1)
+    expect(doc.blocks[2].section).toBe('literature_review')
+    expect(doc.blocks[3].section).toBe('literature_review')
+    expect(doc.blocks[4].headingLevel).toBe(2)
+    expect(doc.blocks[4].section).toBe('literature_review')
+    expect(doc.blocks[5].section).toBe('literature_review')
 
-    expect(doc.blocks[6].style.heading).toBe(1)
-    expect(doc.blocks[6].section).toBe('结论')
-    expect(doc.blocks[7].section).toBe('结论')
+    expect(doc.blocks[6].headingLevel).toBe(1)
+    expect(doc.blocks[6].section).toBe('conclusion')
+    expect(doc.blocks[7].section).toBe('conclusion')
   })
 
   it('groups narrative chapters by real heading title in outline and counts narrative headings', async () => {
@@ -298,7 +295,8 @@ describe('Chinese / non-standard DOCX parsing & section classification regressio
     expect(titles).toContain('一、曾经的我：被外部坐标定义的阶段')
     expect(titles).toContain('二、被忽略的面貌：日常经验中的裂隙')
     expect(titles).toContain('三、今天的回答：在对话中重新定位')
-    expect(titles).toContain('结论')
+    expect(titles).toContain('四、结语')
+    expect(groups.find((g) => g.first === 11)?.children[0].title).toBe('（一）经典阅读带来的认知冲击')
     expect(titles).toContain('参考文献')
     expect(countNarrativeHeadings(doc.blocks)).toBe(3)
   })
@@ -346,7 +344,7 @@ describe('Outline real titles, chapter-level batch reclassification, and narrati
     ) as HTMLSelectElement
     expect(batchSelect).toBeTruthy()
     flushSync(() => {
-      batchSelect.value = '文献综述'
+      batchSelect.value = 'literature_review'
       batchSelect.dispatchEvent(new Event('change', { bubbles: true }))
     })
 
@@ -354,10 +352,38 @@ describe('Outline real titles, chapter-level batch reclassification, and narrati
     const body2 = updatedBlocks.find((b) => b.original.includes('第一次真正意识到自我并非既定实体'))!
     const h1b = updatedBlocks.find((b) => b.original.includes('二、被忽略的面貌'))!
     const h2 = updatedBlocks.find((b) => b.original.includes('（一）经典阅读'))!
-    expect(body2.section).toBe('文献综述')
+    expect(body2.section).toBe('literature_review')
     // Locked headings remain locked
     expect(h1b.locked).toBe(true)
     expect(h2.locked).toBe(true)
+
+    expect(aside.textContent).toContain('四、结语')
+    expect(aside.textContent).toContain('（一）经典阅读带来的认知冲击')
+    const titles = () =>
+      Array.from(aside.querySelectorAll('.chapter-toggle')).map((el) => el.textContent)
+    const before = titles()
+    const chapter = batchSelect.closest('.chapter')!
+    const toggle = () =>
+      flushSync(() => chapter.querySelector<HTMLButtonElement>('.chapter-lock')!.click())
+    toggle()
+    expect(useDesk.getState().doc.blocks[13].locked).toBe(true)
+    expect(useDesk.getState().doc.blocks[15].locked).toBe(false)
+    toggle()
+    expect(useDesk.getState().doc.blocks[13].locked).toBe(false)
+    expect(useDesk.getState().doc.blocks[12].locked).toBe(true)
+    const heading = container.querySelector<HTMLSelectElement>('#block-p13 .heading-select')!
+    function changeLevel(value: string) {
+      flushSync(() => {
+        heading.value = value
+        heading.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+    }
+    changeLevel('2')
+    expect(titles()).toContain(body2.original)
+    expect(useDesk.getState().doc.blocks[13].locked).toBe(true)
+    changeLevel('')
+    expect(titles()).toEqual(before)
+    expect(useDesk.getState().doc.blocks[13].section).toBe('literature_review')
 
     // Dismiss narrative hint
     const dismissBtn = aside.querySelector(

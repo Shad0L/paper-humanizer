@@ -18,6 +18,7 @@ import {
   type Provider,
   type ProviderConfig,
   type Effort,
+  strategyFor,
   sections,
 } from '../core/types'
 import { useDesk, saveSettings, errorMessage } from '../store'
@@ -130,7 +131,8 @@ export function SettingsPanel({
         blockId: 'preview',
         original: '实验结果表明，模型准确率达到 94.2%（p < 0.01）[1]，显著优于既有基线方法。',
         style: {},
-        section,
+        section: strategyFor(section),
+        isHeading: false,
         locked: false,
         selected: true,
         versions: [],
@@ -144,7 +146,7 @@ export function SettingsPanel({
     }
     const idx = blocks.indexOf(targetBlock)
     return {
-      label: `段落 ${String(idx + 1).padStart(2, '0')} · ${targetBlock.section}`,
+      label: `段落 ${String(idx + 1).padStart(2, '0')} · ${COPY.strategy[targetBlock.section]}`,
       block: targetBlock,
       blocks,
     }
@@ -297,6 +299,15 @@ export function SettingsPanel({
                 />
                 <span>{COPY.settings.reuseStructureLabel}</span>
               </label>
+              <label className="inline-check">
+                <input
+                  type="checkbox"
+                  checked={s.autoStructure !== false}
+                  onChange={(e) => update({ ...s, autoStructure: e.target.checked })}
+                />
+                <span>{COPY.settings.autoStructure}</span>
+              </label>
+              <p className="hint">{COPY.settings.autoStructureHint}</p>
               {reusing && (
                 <div className="reuse-summary">
                   <div className="text-xs font-medium text-ink">
@@ -509,7 +520,9 @@ export function SettingsPanel({
             章节规则
             <select value={section} onChange={(e) => select(e.target.value as typeof section)}>
               {sections.map((v) => (
-                <option key={v}>{v}</option>
+                <option key={v} value={v}>
+                  {COPY.strategy[strategyFor(v)]}
+                </option>
               ))}
             </select>
           </label>

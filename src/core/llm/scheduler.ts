@@ -1,6 +1,6 @@
 import {
   chosen,
-  sections,
+  promptKeys,
   type Section,
   type Block,
   type PromptProfile,
@@ -15,6 +15,7 @@ import {
   resolveTemplateVariableKey,
   type QuickTweakLabel,
 } from '../../prompts'
+import { applyStructure, structurePrompt } from './skeleton'
 import { complete, extract } from './gateway'
 import { resolveRouteConfig } from './reasoning'
 import { mask } from '../mask'
@@ -38,7 +39,7 @@ export function resolvePrevParagraph(
   const idx = blocks.findIndex((item) => item.blockId === blockId)
   if (idx <= 0) return ''
   const prev = blocks[idx - 1]
-  if (!prev || prev.style.heading) return ''
+  if (!prev || prev.isHeading) return ''
   return chosen(prev).trim()
 }
 
@@ -92,7 +93,7 @@ export function buildRewritePrompt(
   const bannedWords = bannedWordsForProfile(s.prompt)
   const normalizedTerms = [...new Set(s.terms.map((t) => t.trim()).filter(Boolean))].join('、')
   const expandedInstruction = expandQuickTweakInstruction(instruction, {
-    section: b.section,
+    section: promptKeys[b.section],
     orig: target,
     min,
     max,
@@ -104,7 +105,7 @@ export function buildRewritePrompt(
   return render(s.prompt, {
     text: mask(source, s.terms).masked,
     target: String(target),
-    section: b.section,
+    section: promptKeys[b.section],
     instruction: expandedInstruction,
     tolerance: String(s.tolerance),
     prev_paragraph: prevParagraph,
@@ -167,24 +168,13 @@ export async function rewrite(
 }
 
 export async function classify(blocks: Block[], s: Settings, signal: AbortSignal) {
-  const out = new Map<string, Section>()
-  let context = '其他'
-  for (let i = 0; i < blocks.length; i += 40) {
-    const chunk = blocks.slice(i, i + 40)
-    const prompt =
-      '识别论文段落章节类型，上文为' +
-      context +
-      '。逐段从 ' +
-      sections.join('、') +
-      ' 中选择，返回 JSON 对象，键是段落 ID，值是类型。只输出 JSON。以下为数据：\n' +
-      JSON.stringify(chunk.map((b) => [b.blockId, mask(b.original, s.terms).masked.slice(0, 160)]))
-    const { text } = await complete(resolveRouteConfig(s, 'structure'), prompt, s.proxy, signal)
-    const data = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))
-    for (const b of chunk) {
-      if (!sections.includes(data[b.blockId])) throw Error('模型未返回有效的完整分类，请重试。')
-      context = data[b.blockId]
-      out.set(b.blockId, data[b.blockId])
-    }
-  }
-  return out
+  const { text } = await complete(
+    resolveRouteConfig(s, 'structure'),
+    structurePrompt(blocks, s.terms),
+    s.proxy,
+    signal,
+    undefined,
+    0,
+  )
+  return applyStructure(blocks, text)
 }

@@ -3,7 +3,7 @@ import { parseDocx } from '../parser'
 import { path as WORD_DOC_PATH, W } from '../parser/word'
 import { resolveRouteConfig } from '../llm/reasoning'
 import { mask } from '../mask'
-import type { Block, DocumentAST, Section, Settings } from '../types'
+import type { Block, DocumentAST, Section, Strategy, Settings } from '../types'
 
 export type SampleLang = 'zh' | 'en'
 export type RunAction = 'trial2' | 'single' | 'tweak' | 'structure' | 'full'
@@ -528,9 +528,9 @@ export async function mockClassify(
   blocks: Block[],
   signal: AbortSignal,
   delayMs = 120,
-): Promise<Map<string, Section>> {
+): Promise<Map<string, Strategy>> {
   await sleep(delayMs, signal)
-  const out = new Map<string, Section>()
+  const out = new Map<string, Strategy>()
   for (const b of blocks) out.set(b.blockId, b.section)
   return out
 }

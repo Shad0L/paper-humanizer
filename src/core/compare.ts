@@ -1,4 +1,5 @@
-import { chosen, type Block, type Section } from './types'
+import { chosen, type Block, type Strategy } from './types'
+import { flattenOutline, groupOutlineBlocks } from './workflow'
 import { compare, count, measure } from './length-guard'
 import { mask } from './mask'
 
@@ -37,7 +38,7 @@ export interface CompareSummary {
 }
 
 export interface CompareSectionGroup {
-  section: Section
+  section: Strategy
   title: string
   firstIndex: number
   items: BlockCompareMeta[]
@@ -135,34 +136,19 @@ export function matchesCompareFilter(item: BlockCompareMeta, filter: CompareFilt
   }
 }
 
-export function groupCompareItems(items: readonly BlockCompareMeta[]): CompareSectionGroup[] {
-  const groups: (CompareSectionGroup & { headingTitle?: string })[] = []
-  for (const item of items) {
-    const prev = groups.at(-1)
-    const headingTitle = item.block.style.headingTitle
-    const startsNew =
-      !prev ||
-      (headingTitle || prev.headingTitle
-        ? headingTitle !== prev.headingTitle
-        : prev.section !== item.block.section || Boolean(item.block.style.heading))
-    if (startsNew) {
-      const title =
-        headingTitle && item.block.section === '其他' ? headingTitle : item.block.section
-      groups.push({
-        section: item.block.section,
-        title,
-        headingTitle,
-        firstIndex: item.index,
-        items: [item],
-      })
-    } else {
-      prev.items.push(item)
-    }
-  }
-  return groups.map(({ section, title, firstIndex, items: groupItems }) => ({
-    section,
-    title,
-    firstIndex,
-    items: groupItems,
-  }))
+export function groupCompareItems(
+  items: readonly BlockCompareMeta[],
+  filter: CompareFilter = 'all',
+): CompareSectionGroup[] {
+  const groups = flattenOutline(groupOutlineBlocks(items.map((item) => item.block)))
+  return groups
+    .map((g) => ({
+      section: g.section,
+      title: g.title,
+      firstIndex: items[g.first].index,
+      items: items
+        .slice(g.first, g.first + g.direct.length)
+        .filter((item) => matchesCompareFilter(item, filter)),
+    }))
+    .filter((g) => g.items.length)
 }

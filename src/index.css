@@ -81,7 +81,7 @@
   background: var(--bg-page);
   font-size: 16px;
   --space: clamp(18px, 2vw, 36px);
-  --rail: clamp(244px, 19vw, 294px);
+  --rail: min(100vw, clamp(300px, 22vw, 352px));
   font-synthesis: none;
 }
 
@@ -564,7 +564,7 @@ nav {
   border-radius: 8px;
   gap: 6px;
   padding: 0 8px 0 10px;
-  height: 43px;
+  min-height: 43px;
   font-weight: 530;
   margin-bottom: 3px;
   color: var(--color-ink-secondary);
@@ -578,6 +578,32 @@ nav {
   gap: 8px;
   text-align: left;
   background: transparent;
+}
+.chapter-toggle > svg {
+  flex: none;
+}
+.chapter-title {
+  margin: 7px 0;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.chapter-classify span {
+  white-space: nowrap;
+}
+.chapter-lock {
+  flex: none;
+  padding: 4px 2px;
+}
+.chapter-lock:hover svg {
+  color: var(--color-primary);
+}
+.chapter-classify:focus-within,
+.category:focus-within {
+  outline: 2px solid var(--focus-ring);
 }
 .chapter-classify {
   position: relative;

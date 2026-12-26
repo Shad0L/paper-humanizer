@@ -9,7 +9,7 @@ afterEach(() => vi.unstubAllGlobals())
 const reply = (content: string) => Response.json({ choices: [{ message: { content } }] })
 it('routes structure and rewriting separately with protected content', async () => {
   await init()
-  await openDocument(parseText('样本组[1]。'))
+  await openDocument(parseText('实验设计\n样本组[1]。'))
   saveSettings({
     ...useDesk.getState().settings,
     reuseRewriteForStructure: false,
@@ -20,16 +20,16 @@ it('routes structure and rewriting separately with protected content', async () 
   })
   const network = vi
     .fn()
-    .mockResolvedValueOnce(reply('{"p0":"方法"}'))
+    .mockResolvedValueOnce(reply('{"cover":[],"headings":[{"start":1,"level":1,"section":"methodology"}],"references":[]}'))
     .mockResolvedValueOnce(reply('<rewritten>实验组[[CITE_1]]。</rewritten>'))
   vi.stubGlobal('fetch', network)
   await structure()
-  await start(['p0'])
+  await start(['p1'])
   expect(network.mock.calls[0][0]).toContain('api.deepseek.com')
   expect(network.mock.calls[1][0]).toContain('api.openai.com')
   expect(network.mock.calls[1][1].body).not.toContain('样本组[1]')
-  const b = useDesk.getState().doc.blocks[0]
-  expect(b.section).toBe('方法')
+  const b = useDesk.getState().doc.blocks[1]
+  expect(b.section).toBe('methodology')
   expect(chosen(b)).toBe('实验组[1]。')
 })
 it('resumes aborted tasks without duplicating finished versions', async () => {

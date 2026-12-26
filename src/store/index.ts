@@ -1,23 +1,25 @@
 import Dexie, { type Table } from 'dexie'
 import { create } from 'zustand'
 import { COPY } from '../config/copy'
-import { preset } from '../core/llm/reasoning'
+import { preset, resolveRouteConfig } from '../core/llm/reasoning'
 import { classify, rewrite, schedule } from '../core/llm/scheduler'
 import {
   buildSamplePaper,
+  hasConfiguredRoute,
   isSampleDocId,
   mockClassify,
   mockRewrite,
   type SampleLang,
 } from '../core/samples'
 import { profiles } from '../prompts'
-import type { DocumentAST, Block, Settings, RewriteTask } from '../core/types'
+import type { DocumentAST, Block, HeadingLevel, Settings, RewriteTask } from '../core/types'
 import {
   applyApiKeys,
   clearLegacyLocalStorageKeys,
   clearSessionApiKeys,
   loadSessionApiKeys,
   migrateLegacyLocalStorage,
+  normalizeDocument,
   readLegacyFallback,
   saveSessionApiKeys,
   stripApiKeysFromSettings,
@@ -49,6 +51,7 @@ const db = new Dexie('paper-humanizer-db') as Dexie & {
 db.version(1).stores({ sessions: 'doc.id', sources: '', prefs: '' })
 const defaults: Settings = {
   routes: { structure: preset('DeepSeek'), rewrite: preset('OpenAI') },
+  autoStructure: true,
   reuseRewriteForStructure: true,
   sessionOnlyApiKeys: false,
   terms: [],
@@ -151,6 +154,7 @@ export function recover(s: Snapshot) {
   const tasks = s.tasks.map((t) => (t.state === 'running' ? { ...t, state: 'queued' as const } : t))
   return {
     ...s,
+    doc: normalizeDocument(s.doc),
     tasks,
     status: tasks.some((t) => t.state === 'queued') ? ('paused' as const) : ('idle' as const),
     mockRun: false,
@@ -183,7 +187,17 @@ export async function init() {
 }
 export async function openDocument(doc: DocumentAST, data?: ArrayBuffer) {
   if (data) await db.sources.put(data, doc.id)
+  if (get().status === 'classifying') controller?.abort()
   set(recover({ doc, tasks: [] }))
+  const { settings } = get()
+  if (
+    settings.autoStructure !== false &&
+    !isSampleDocId(doc.id) &&
+    hasConfiguredRoute(settings, 'structure') &&
+    resolveRouteConfig(settings, 'structure').apiKey.trim()
+  ) {
+    void structure()
+  }
 }
 export async function loadSample(lang: SampleLang) {
   const { doc, data, profileIndex } = await buildSamplePaper(lang)
@@ -207,7 +221,7 @@ export async function sourceData(id: string) {
   return undefined
 }
 export async function library() {
-  return (await db.sessions.toArray()).filter(inLibrary).map((s) => s.doc)
+  return (await db.sessions.toArray()).filter(inLibrary).map((s) => normalizeDocument(s.doc))
 }
 export async function libraryWithMeta(): Promise<LibraryEntry[]> {
   const encoder = new TextEncoder()
@@ -216,7 +230,7 @@ export async function libraryWithMeta(): Promise<LibraryEntry[]> {
     snapshots.map(async (snap) => {
       const jsonSize = encoder.encode(JSON.stringify(snap)).byteLength
       const sourceSize = (await db.sources.get(snap.doc.id))?.byteLength ?? 0
-      return { doc: snap.doc, sizeBytes: jsonSize + sourceSize }
+      return { doc: normalizeDocument(snap.doc), sizeBytes: jsonSize + sourceSize }
     }),
   )
 }
@@ -233,13 +247,23 @@ export async function remove(id: string) {
 }
 export function modify(ids: string[], patch: Partial<Block>) {
   const { doc } = get()
+  const targets = new Set(ids)
   set({
     doc: {
       ...doc,
       blocks: doc.blocks.map((b) =>
-        ids.includes(b.blockId) && !b.style.readonlyReason ? { ...b, ...patch } : b,
+        targets.has(b.blockId) && !b.style.readonlyReason ? { ...b, ...patch } : b,
       ),
     },
+  })
+}
+export function setHeading(id: string, level?: HeadingLevel) {
+  modify([id], {
+    manualHeading: true,
+    isHeading: !!level,
+    headingLevel: level,
+    locked: !!level,
+    selected: !level,
   })
 }
 export function addVersion(b: Block, text: string, label: string) {
@@ -264,34 +288,24 @@ export function clearQueue() {
   set({ tasks: [], progress: {}, status: 'idle', mockRun: false })
 }
 export async function structure(options?: { mock?: boolean; delayMs?: number }) {
+  if (get().status !== 'idle') return
   controller = new AbortController()
   const { signal } = controller
   const { doc, settings } = get()
-  const useMock = Boolean(options?.mock)
   set({ status: 'classifying' })
-  if (useMock) notify(COPY.mock.notice)
   try {
-    const labels = useMock
-      ? await mockClassify(doc.blocks, signal, options?.delayMs)
-      : await classify(doc.blocks, settings, signal)
-    if (!signal.aborted)
-      set({
-        doc: {
-          ...doc,
-          blocks: doc.blocks.map((b) => {
-            const section = labels.get(b.blockId)!
-            return {
-              ...b,
-              section,
-              ...(section === '参考文献' ? { locked: true, selected: false } : {}),
-            }
-          }),
-        },
-      })
-  } catch (e) {
-    if (!signal.aborted) notify(errorMessage(e))
+    if (options?.mock) {
+      notify(COPY.mock.notice)
+      await mockClassify(doc.blocks, signal, options.delayMs)
+      return
+    }
+    const blocks = await classify(doc.blocks, settings, signal)
+    if (!signal.aborted && get().doc === doc) set({ doc: { ...doc, blocks } })
+  } catch {
+    if (!signal.aborted && get().doc === doc) notify(COPY.workspace.structureFallback)
   } finally {
-    if (!signal.aborted) set({ status: 'idle' })
+    if (!signal.aborted && controller?.signal === signal && get().status === 'classifying')
+      set({ status: 'idle' })
   }
 }
 export async function start(

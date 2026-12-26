@@ -18,7 +18,6 @@ import { COPY } from '../config/copy'
 import {
   analyzeDocumentComparison,
   groupCompareItems,
-  matchesCompareFilter,
   type BlockCompareMeta,
   type CompareFilter,
   type CompareViewMode,
@@ -56,12 +55,7 @@ export function CompareView({
     [doc.blocks, terms, tolerance],
   )
 
-  const visibleItems = useMemo(
-    () => summary.items.filter((item) => matchesCompareFilter(item, filter)),
-    [summary.items, filter],
-  )
-
-  const groups = useMemo(() => groupCompareItems(visibleItems), [visibleItems])
+  const groups = useMemo(() => groupCompareItems(summary.items,filter), [summary.items,filter])
 
   function focusIssueBlock(blockId?: string) {
     setFilter('issues')
@@ -339,7 +333,7 @@ export function CompareView({
           )}
         </div>
 
-        {!visibleItems.length ? (
+        {!groups.length ? (
           <div className="filter-empty">
             <p className="text-muted">{COPY.compare.filterEmpty}</p>
             <Button type="button" variant="outline" size="sm" onClick={() => setFilter('all')}>
@@ -359,7 +353,7 @@ export function CompareView({
                   >
                     <div
                       className={
-                        'compare-text ' + (item.block.style.heading ? 'heading-text' : '')
+                        'compare-text ' + (item.block.isHeading ? 'heading-text' : '')
                       }
                     >
                       {item.adopted}
@@ -413,7 +407,7 @@ export function CompareView({
                       <header className="compare-block-head">
                         <div className="compare-block-meta">
                           <span className="idx">{String(item.index + 1).padStart(2, '0')}</span>
-                          <span>{item.block.section}</span>
+                          <span>{COPY.strategy[item.block.section]}</span>
                           <span>
                             {item.stats.before} 字 → {item.stats.after} 字
                           </span>
@@ -467,7 +461,7 @@ export function CompareView({
                             <div className="compare-col-label">{COPY.compare.originalColumn}</div>
                             <div
                               className={
-                                'compare-text ' + (item.block.style.heading ? 'heading-text' : '')
+                                'compare-text ' + (item.block.isHeading ? 'heading-text' : '')
                               }
                             >
                               {renderSplitLeft(item)}
@@ -477,7 +471,7 @@ export function CompareView({
                             <div className="compare-col-label">{COPY.compare.adoptedColumn}</div>
                             <div
                               className={
-                                'compare-text ' + (item.block.style.heading ? 'heading-text' : '')
+                                'compare-text ' + (item.block.isHeading ? 'heading-text' : '')
                               }
                             >
                               {renderSplitRight(item)}
@@ -488,7 +482,7 @@ export function CompareView({
                         <div className="compare-single-col">
                           <div
                             className={
-                              'compare-text ' + (item.block.style.heading ? 'heading-text' : '')
+                              'compare-text ' + (item.block.isHeading ? 'heading-text' : '')
                             }
                           >
                             {renderInlineDiff(item)}

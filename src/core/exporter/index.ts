@@ -43,12 +43,12 @@ export async function exportDoc(doc: DocumentAST, format: string, terms: string[
     )
   } else {
     const text = doc.blocks
-      .map(
-        (b) =>
-          (format === 'md'
-            ? (b.style.prefix ?? (b.style.heading ? '#'.repeat(Math.min(6, b.style.heading)) + ' ' : ''))
-            : '') + chosen(b),
-      )
+      .map((b) => {
+        if (format !== 'md' || !b.isHeading) return chosen(b)
+        const keepPrefix = !b.manualHeading && Math.min(3, b.style.heading ?? 0) === b.headingLevel
+        const prefix = keepPrefix ? b.style.prefix : undefined
+        return (prefix ?? '#'.repeat(b.headingLevel ?? 1) + ' ') + chosen(b)
+      })
       .join('\n\n')
     download(
       name + '改写.' + format,

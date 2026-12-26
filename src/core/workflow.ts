@@ -1,77 +1,63 @@
-import { chosen, type Block, type RewriteTask, type Section } from './types'
+import { chosen, type Block, type RewriteTask, type Strategy } from './types'
+import { COPY } from '../config/copy'
 import { measure } from './length-guard'
 
 export type ParagraphFilter = 'all' | 'pending' | 'rewritten' | 'overlimit' | 'locked'
 
 export interface OutlineGroup {
   title: string
-  section: Section
-  headingTitle?: string
-  list: Block[]
+  section: Strategy
+  mixed: boolean
+  level: number
   first: number
+  list: Block[] // Complete subtree for chapter operations
+  direct: Block[] // Paragraphs shown once, before the first child
+  children: OutlineGroup[]
 }
 
 export function countNarrativeHeadings(blocks: readonly Block[]): number {
-  const seen = new Set<string>()
-  for (const b of blocks) {
-    if (b.style.heading && b.section === '其他' && b.style.headingTitle) {
-      seen.add(b.style.headingTitle)
-    }
-  }
-  return seen.size
+  return blocks.filter((b) => b.isHeading && b.headingLevel === 1 && b.section === 'other').length
 }
 
 export function groupOutlineBlocks(blocks: readonly Block[]): OutlineGroup[] {
-  const rawGroups: { list: Block[]; first: number; headingTitle?: string; baseSection: Section }[] = []
-
+  const roots: OutlineGroup[] = []
+  const stack: OutlineGroup[] = []
   blocks.forEach((b, i) => {
-    const prev = rawGroups.at(-1)
-    const headingTitle = b.style.headingTitle
-    const keepFrontMatterTogether = Boolean(
-      prev &&
-        prev.baseSection === '其他' &&
-        b.section === '其他' &&
-        !prev.headingTitle &&
-        !headingTitle &&
-        prev.list.every((x) => x.locked),
-    )
-    const startsNew =
-      !prev ||
-      (headingTitle || prev.headingTitle
-        ? headingTitle !== prev.headingTitle
-        : prev.baseSection !== b.section || (Boolean(b.style.heading) && !keepFrontMatterTogether))
-
-    if (startsNew) {
-      rawGroups.push({
-        list: [b],
+    if (b.isHeading || !stack.length) {
+      const level = b.isHeading ? (b.headingLevel ?? 1) : 0
+      while (stack.length && (!stack.at(-1)!.level || stack.at(-1)!.level >= level)) stack.pop()
+      const group: OutlineGroup = {
+        title: b.isHeading
+          ? b.original.trim()
+          : blocks.some((x) => x.isHeading)
+            ? COPY.workspace.preamble
+            : COPY.workspace.unheaded,
         first: i,
-        headingTitle,
-        baseSection: b.section,
-      })
-    } else {
-      prev.list.push(b)
+        level,
+        section: b.section,
+        mixed: false,
+        list: [],
+        direct: [],
+        children: [],
+      }
+      const siblings = stack.at(-1)?.children ?? roots
+      siblings.push(group)
+      stack.push(group)
     }
+    stack.at(-1)!.direct.push(b)
+    for (const group of stack) group.list.push(b)
   })
+  for (const group of flattenOutline(roots)) {
+    const body = group.list.filter((b) => !b.isHeading && !b.style.readonlyReason)
+    const editable = body.filter((b) => !b.locked)
+    group.section = (editable[0] ?? body[0] ?? group.list[0]).section
+    group.mixed = editable.some((b) => b.section !== group.section)
+  }
+  return roots
+}
 
-  return rawGroups.map(({ list, first, headingTitle, baseSection }) => {
-    const firstUnlocked = list.find((b) => !b.locked && !b.style.readonlyReason)
-    const effectiveSection = firstUnlocked?.section ?? baseSection
-    const isNarrativeChapter = Boolean(
-      headingTitle && (effectiveSection === '其他' || list[0].section === '其他'),
-    )
-    const title = isNarrativeChapter
-      ? headingTitle!
-      : effectiveSection === '其他' && list[0].style.heading && list.length > 1
-        ? list[0].original.trim()
-        : effectiveSection
-    return {
-      title,
-      section: effectiveSection,
-      headingTitle,
-      list,
-      first,
-    }
-  })
+export function flattenOutline(groups: OutlineGroup[]): OutlineGroup[] {
+  return groups.flatMap((g) => [g, ...flattenOutline(g.children)])
 }
 
 export function isBlockOverlimit(block: Block, terms: string[], tolerance: number): boolean {

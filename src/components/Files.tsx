@@ -271,8 +271,8 @@ export function Files({
             ))
           )}
           <p className="hint">
-            文档仅在本地浏览器解析与保存，仅在主动调用模型时发送文本；PDF
-            按文本层提取，暂不支持扫描件识别。
+            {COPY.home.privacyNote}
+            {COPY.files.pdfTextOnly}
           </p>
         </>
       )}

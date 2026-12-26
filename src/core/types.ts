@@ -1,14 +1,22 @@
-export const sections = [
-  '摘要',
-  '引言',
-  '文献综述',
-  '方法',
-  '结果与讨论',
-  '结论',
-  '参考文献',
-  '其他',
-] as const
+// Prompt profiles keep their original keys, including custom profiles in IndexedDB.
+export const promptKeys = {
+  abstract: '摘要',
+  introduction: '引言',
+  literature_review: '文献综述',
+  methodology: '方法',
+  results_discussion: '结果与讨论',
+  conclusion: '结论',
+  references: '参考文献',
+  other: '其他',
+} as const
+export const sections = Object.values(promptKeys)
 export type Section = (typeof sections)[number]
+export type Strategy = keyof typeof promptKeys
+export const strategies = Object.keys(promptKeys) as Strategy[]
+export function strategyFor(value: unknown): Strategy {
+  return strategies.find((key) => value === key || value === promptKeys[key]) ?? 'other'
+}
+export type HeadingLevel = 1 | 2 | 3
 export type Source = 'docx' | 'pdf' | 'txt' | 'md' | 'paste'
 export interface Version {
   text: string
@@ -20,13 +28,20 @@ export interface Block {
   original: string
   style: {
     name?: string
-    heading?: number
-    headingTitle?: string
+    heading?: number // Source style only. Use isHeading and headingLevel for the editable outline.
+    outlineLvl?: number
+    fontSize?: number
+    boldRatio?: number
+    jc?: string
+    spacing?: { before?: number }
     page?: number
     readonlyReason?: string
     prefix?: string
   }
-  section: Section
+  isHeading: boolean
+  headingLevel?: HeadingLevel
+  manualHeading?: boolean
+  section: Strategy
   locked: boolean
   selected: boolean
   versions: Version[]
@@ -62,6 +77,7 @@ export interface PromptProfile {
 }
 export interface Settings {
   routes: Record<'structure' | 'rewrite', ProviderConfig>
+  autoStructure?: boolean
   reuseRewriteForStructure?: boolean
   sessionOnlyApiKeys?: boolean
   providerHistory?: Record<string, ProviderConfig>

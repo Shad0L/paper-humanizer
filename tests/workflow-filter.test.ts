@@ -13,7 +13,8 @@ import type { Block, RewriteTask } from '../src/core/types'
 function makeBlock(partial: Partial<Block> & { blockId: string; original: string }): Block {
   return {
     style: {},
-    section: '引言',
+    isHeading: false,
+    section: 'introduction',
     locked: false,
     selected: true,
     versions: [],

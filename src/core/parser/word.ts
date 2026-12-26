@@ -5,6 +5,10 @@ export const path = 'word/document.xml'
 export const stylesPath = 'word/styles.xml'
 
 export interface StyleInfo {
+  fontSize?: number
+  bold?: boolean
+  jc?: string
+  before?: number
   name?: string
   outlineLvl?: number
   basedOn?: string
@@ -27,8 +31,20 @@ function clampHeading(level: number): 1 | 2 | 3 {
 }
 
 function matchHeadingName(name?: string): 1 | 2 | 3 | undefined {
-  const m = name?.trim().match(/^(?:heading|标题)\s*([1-6])/i)
+  const m = name?.trim().match(/^(?:heading|标题)\s*([1-9])/i)
   return m ? clampHeading(Number(m[1])) : undefined
+}
+
+function formatting(pPr?: Element, rPr?: Element) {
+  const sz = Number(getWAttr(rPr && directChild(rPr, 'sz'), 'val'))
+  const b = rPr && directChild(rPr, 'b')
+  const before = Number(getWAttr(pPr && directChild(pPr, 'spacing'), 'before'))
+  return {
+    fontSize: sz > 0 ? sz / 2 : undefined,
+    bold: b ? !/^(?:0|false|off)$/i.test(getWAttr(b, 'val') ?? '') : undefined,
+    jc: getWAttr(pPr && directChild(pPr, 'jc'), 'val'),
+    before: Number.isFinite(before) ? before : undefined,
+  }
 }
 
 export function parseStyles(raw?: string): Map<string, StyleInfo> {
@@ -37,7 +53,12 @@ export function parseStyles(raw?: string): Map<string, StyleInfo> {
   const xml = new DOMParser().parseFromString(raw, 'application/xml')
   if (xml.querySelector('parsererror')) return styles
 
-  const rawEntries = new Map<string, { name?: string; basedOn?: string; rawOutlineLvl?: number }>()
+  const rawEntries = new Map<string, StyleInfo>()
+  const defaults = formatting(
+    xml.getElementsByTagNameNS(W, 'pPrDefault')[0]?.getElementsByTagNameNS(W, 'pPr')[0],
+    xml.getElementsByTagNameNS(W, 'rPrDefault')[0]?.getElementsByTagNameNS(W, 'rPr')[0],
+  )
+  let defaultId = ''
   for (const el of Array.from(xml.getElementsByTagNameNS(W, 'style'))) {
     const id = getWAttr(el, 'styleId')
     if (!id) continue
@@ -45,33 +66,41 @@ export function parseStyles(raw?: string): Map<string, StyleInfo> {
     const basedOn = getWAttr(el.getElementsByTagNameNS(W, 'basedOn')[0], 'val')
     const pPr = directChild(el, 'pPr')
     const rawLvl = getWAttr(pPr?.getElementsByTagNameNS(W, 'outlineLvl')[0], 'val')
-    const rawOutlineLvl =
-      rawLvl !== undefined && /^\d+$/.test(rawLvl) ? Number(rawLvl) : undefined
-    rawEntries.set(id, { name, basedOn, rawOutlineLvl })
-  }
-
-  function resolveOutlineLvl(id: string): number | undefined {
-    const visited = new Set<string>()
-    let cur: string | undefined = id
-    while (cur && !visited.has(cur)) {
-      visited.add(cur)
-      const entry = rawEntries.get(cur)
-      if (!entry) break
-      if (entry.rawOutlineLvl !== undefined) {
-        return entry.rawOutlineLvl <= 5 ? entry.rawOutlineLvl : undefined
-      }
-      cur = entry.basedOn
-    }
-    return undefined
+    const rawOutlineLvl = rawLvl !== undefined && /^\d+$/.test(rawLvl) ? Number(rawLvl) : undefined
+    if (getWAttr(el, 'default') === '1' && getWAttr(el, 'type') === 'paragraph') defaultId = id
+    rawEntries.set(id, {
+      name,
+      basedOn,
+      outlineLvl: rawOutlineLvl,
+      ...formatting(pPr, directChild(el, 'rPr')),
+    })
   }
 
   for (const [id, entry] of rawEntries) {
-    styles.set(id, {
-      name: entry.name,
-      basedOn: entry.basedOn,
-      outlineLvl: resolveOutlineLvl(id),
-    })
+    const resolved = { ...entry }
+    const visited = new Set<string>([id])
+    let parent = entry.basedOn
+    while (parent && !visited.has(parent)) {
+      visited.add(parent)
+      const ancestor = rawEntries.get(parent)
+      if (!ancestor) break
+      resolved.outlineLvl ??= ancestor.outlineLvl
+      resolved.bold ??= ancestor.bold
+      resolved.fontSize ??= ancestor.fontSize
+      resolved.before ??= ancestor.before
+      resolved.jc ??= ancestor.jc
+      parent = ancestor.basedOn
+    }
+    styles.set(id, resolved)
   }
+  const base = styles.get(defaultId)
+  styles.set('', {
+    ...defaults,
+    fontSize: base?.fontSize ?? defaults.fontSize,
+    bold: base?.bold ?? defaults.bold,
+    jc: base?.jc ?? defaults.jc,
+    before: base?.before ?? defaults.before,
+  })
   return styles
 }
 
@@ -96,7 +125,9 @@ function resolveHeadingFromStyle(
   if (!info) return matchHeadingName(styleId)
   const direct =
     matchHeadingName(info.name) ??
-    (info.outlineLvl !== undefined ? clampHeading(info.outlineLvl + 1) : undefined)
+    (info.outlineLvl !== undefined && info.outlineLvl < 9
+      ? clampHeading(info.outlineLvl + 1)
+      : undefined)
   if (direct) return direct
 
   const visited = new Set<string>([styleId])
@@ -122,11 +153,16 @@ export function inspect(p: Element, styles?: Map<string, StyleInfo>) {
   const styleInfo = styleId ? styles?.get(styleId) : undefined
   const heading =
     pOutlineLvl !== undefined
-      ? pOutlineLvl <= 5
+      ? pOutlineLvl < 9
         ? clampHeading(pOutlineLvl + 1)
         : undefined
       : resolveHeadingFromStyle(styleId, styles)
 
+  const defaults = styles?.get('')
+  const layout = formatting(pPr, pPr && directChild(pPr, 'rPr'))
+  const sizes = new Map<number, number>()
+  let characters = 0,
+    boldCharacters = 0
   let readonlyReason: string | undefined
   let original = ''
   const groups: { nodes: Element[]; marker: string; anchor?: Element }[] = [{ nodes: [], marker: '' }]
@@ -176,7 +212,24 @@ export function inspect(p: Element, styles?: Map<string, StyleInfo>) {
     }
     if (n === 't') {
       groups.at(-1)!.nodes.push(el)
-      original += el.textContent ?? ''
+      const text = el.textContent ?? ''
+      original += text
+      const length = text.trim().length
+      if (!length) return
+      const rPr = el.parentElement && directChild(el.parentElement, 'rPr')
+      const run = formatting(undefined, rPr ?? undefined)
+      const runId = rPr && getWAttr(directChild(rPr, 'rStyle'), 'val')
+      const runStyle = runId ? styles?.get(runId) : undefined
+      const size =
+        run.fontSize ??
+        runStyle?.fontSize ??
+        layout.fontSize ??
+        styleInfo?.fontSize ??
+        defaults?.fontSize
+      if (size) sizes.set(size, (sizes.get(size) ?? 0) + length)
+      characters += length
+      if (run.bold ?? runStyle?.bold ?? layout.bold ?? styleInfo?.bold ?? defaults?.bold)
+        boldCharacters += length
       return
     }
     if (n === 'del' || n === 'moveFrom') {
@@ -197,6 +250,11 @@ export function inspect(p: Element, styles?: Map<string, StyleInfo>) {
     style: {
       name: styleInfo?.name || styleId,
       heading,
+      outlineLvl: pOutlineLvl ?? styleInfo?.outlineLvl,
+      fontSize: [...sizes].sort((a, b) => b[1] - a[1])[0]?.[0],
+      boldRatio: characters ? boldCharacters / characters : 0,
+      jc: layout.jc ?? styleInfo?.jc ?? defaults?.jc,
+      spacing: { before: layout.before ?? styleInfo?.before ?? defaults?.before },
       readonlyReason,
     },
   }

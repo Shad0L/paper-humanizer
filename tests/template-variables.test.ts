@@ -12,7 +12,7 @@ import {
   importProfile,
 } from '../src/prompts'
 import { buildRewritePrompt } from '../src/core/llm/scheduler'
-import { sections, type PromptProfile } from '../src/core/types'
+import { strategyFor, sections, type PromptProfile } from '../src/core/types'
 import { parseText } from '../src/core/parser'
 
 const EXPECTED_MAPPING: Record<string, string> = {
@@ -155,7 +155,7 @@ describe('natural language template variables', () => {
       expect(profile.global).not.toMatch(/\{\{[a-zA-Z0-9_]+\}\}/)
       for (const sec of sections) {
         expect(profile.sections[sec]).not.toMatch(/\{\{[a-zA-Z0-9_]+\}\}/)
-        const block = { ...doc.blocks[2], section: sec }
+        const block = { ...doc.blocks[2], section: strategyFor(sec) }
         for (const inst of ['改写', ...Object.keys(QUICK_TWEAK_INSTRUCTIONS)]) {
           const prompt = buildRewritePrompt(
             block,

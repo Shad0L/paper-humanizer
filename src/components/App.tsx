@@ -18,6 +18,7 @@ import {
   Cpu,
   ListTree,
   LockKeyhole,
+  LockKeyholeOpen,
   ScanLine,
   Coins,
   X,
@@ -34,7 +35,7 @@ import {
 } from 'lucide-react'
 import { COPY } from '../config/copy'
 import { EXTERNAL_LINKS } from '../config/links'
-import { chosen, sections, type Section } from '../core/types'
+import { chosen, strategies, promptKeys, type Strategy } from '../core/types'
 import { Modal } from './ui/dialog'
 import { compare, count } from '../core/length-guard'
 import { mask } from '../core/mask'
@@ -50,6 +51,7 @@ import {
   countNarrativeHeadings,
   getRetryableBlockIds,
   groupOutlineBlocks,
+  flattenOutline,
   matchesFilter,
   type ParagraphFilter,
 } from '../core/workflow'
@@ -131,7 +133,7 @@ export function App() {
     }
   }, [])
 
-  const groups = useMemo(() => groupOutlineBlocks(doc.blocks), [doc.blocks])
+  const groups = useMemo(() => flattenOutline(groupOutlineBlocks(doc.blocks)), [doc.blocks])
   const narrativeHeadingCount = useMemo(() => countNarrativeHeadings(doc.blocks), [doc.blocks])
   const { routes, tolerance, terms } = settings
   const frozen = status !== 'idle'
@@ -168,7 +170,7 @@ export function App() {
         tokens += Math.ceil(
           (original.length * 2 +
             settings.prompt.global.length +
-            settings.prompt.sections[b.section].length +
+            settings.prompt.sections[promptKeys[b.section]].length +
             120) *
             1.1,
         )
@@ -548,9 +550,7 @@ export function App() {
             </div>
           )}
           <div className={'shell ' + (outlineCollapsed ? 'outline-collapsed' : '')}>
-            {mobile && (
-              <button className="shade" aria-label="关闭大纲" onClick={() => show(false)} />
-            )}
+            {mobile && <button className="shade" aria-label="关闭大纲" onClick={() => show(false)} />}
             <aside className={mobile ? 'visible' : ''}>
               <div className="outline-heading">
                 <ListTree />
@@ -625,19 +625,24 @@ export function App() {
                 </div>
               )}
               <nav>
-                {groups.map(({ title, section: groupSection, list, first }, i) => {
+                {groups.map(({ title, section: groupSection, list, direct, first, level, mixed }, i) => {
                   const isOpen = expanded.includes(first)
                   const editableIds = list
                     .filter((b) => !b.locked && !b.style.readonlyReason)
                     .map((b) => b.blockId)
-                  const showSectionLabel = title !== groupSection
+                  const body = list.filter((b) => !b.isHeading && !b.style.readonlyReason)
+                  const chapterLocked = body.every((b) => b.locked)
+                  const action = chapterLocked
+                    ? COPY.workspace.unlockChapter
+                    : COPY.workspace.lockChapter
                   return (
-                    <div key={first}>
+                    <div key={first} style={{ marginInlineStart: Math.max(0, level - 1) * 12 }}>
                       <div className={'chapter ' + (i === activeGroup ? 'current' : '')}>
                         <button
                           type="button"
                           className="chapter-toggle"
-                          title={list[0].style.heading ? list[0].original : title}
+                          title={title}
+                          aria-expanded={isOpen}
                           onClick={() => {
                             expand(
                               isOpen ? expanded.filter((f) => f !== first) : [...expanded, first],
@@ -646,42 +651,58 @@ export function App() {
                           }}
                         >
                           {isOpen ? <ChevronDown /> : <ChevronRight />}
-                          <span className="truncate">{title}</span>
+                          <span className="chapter-title">{title}</span>
                         </button>
-                        {editableIds.length > 0 ? (
-                          <label
-                            className={'chapter-classify ' + (showSectionLabel ? 'labeled' : '')}
-                            title={COPY.workspace.chapterBatchClassifyTitle}
+                        <label
+                          className="chapter-classify labeled"
+                          title={COPY.workspace.chapterBatchClassifyTitle}
+                        >
+                          <span>{mixed ? COPY.workspace.mixed : COPY.strategy[groupSection]}</span>
+                          <ChevronDown className="size-3!" />
+                          <select
+                            aria-label={`${COPY.workspace.chapterBatchClassifyAriaPrefix}${title}`}
+                            disabled={frozen || !editableIds.length}
+                            value={mixed ? '' : groupSection}
+                            onChange={(e) => {
+                              const nextSection = e.target.value as Strategy
+                              modify(editableIds, { section: nextSection })
+                              notify(
+                                `${COPY.workspace.chapterBatchClassifyUpdatedPrefix}「${title}」${COPY.workspace.chapterBatchClassifyUpdatedMiddle} ${editableIds.length} ${COPY.workspace.chapterBatchClassifyUpdatedSuffix}「${COPY.strategy[nextSection]}」`,
+                              )
+                            }}
                           >
-                            {showSectionLabel && <span>{groupSection}</span>}
-                            <ChevronDown className="size-3!" />
-                            <select
-                              aria-label={`${COPY.workspace.chapterBatchClassifyAriaPrefix}${title}`}
-                              disabled={frozen}
-                              value={groupSection}
-                              onChange={(e) => {
-                                const nextSection = e.target.value as Section
-                                modify(editableIds, { section: nextSection })
-                                notify(
-                                  `${COPY.workspace.chapterBatchClassifyUpdatedPrefix}「${title}」${COPY.workspace.chapterBatchClassifyUpdatedMiddle} ${editableIds.length} ${COPY.workspace.chapterBatchClassifyUpdatedSuffix}「${nextSection}」`,
-                                )
-                              }}
-                            >
-                              {sections.map((s) => (
-                                <option key={s} value={s}>
-                                  {s}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        ) : (
-                          list.every((b) => b.locked) && <LockKeyhole />
-                        )}
+                            {mixed && (
+                              <option value="" disabled>
+                                {COPY.workspace.mixed}
+                              </option>
+                            )}
+                            {strategies.map((s) => (
+                              <option key={s} value={s}>
+                                {COPY.strategy[s]}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <button
+                          className="chapter-lock"
+                          type="button"
+                          title={action}
+                          aria-label={action + ' ' + title}
+                          disabled={frozen || !body.length}
+                          onClick={() =>
+                            modify(
+                              body.map((b) => b.blockId),
+                              { locked: !chapterLocked, selected: chapterLocked },
+                            )
+                          }
+                        >
+                          {chapterLocked ? <LockKeyhole /> : <LockKeyholeOpen />}
+                        </button>
                         <small>{list.length}</small>
                       </div>
                       {isOpen && (
                         <div className="children">
-                          {list.map((b, j) => (
+                          {direct.map((b, j) => (
                             <div
                               key={b.blockId}
                               className={'child ' + (active === first + j ? 'focused' : '')}
@@ -978,7 +999,7 @@ export function App() {
             </section>
             <section className="about-section">
               <h3>本地隐私与存储</h3>
-              <p>{COPY.files.localEmptyDesc}</p>
+              <p>{COPY.home.privacyNote}</p>
               <p className="hint mt-1">{COPY.settings.sessionOnlyKeysHint}</p>
             </section>
             <section className="about-section">
@@ -1031,13 +1052,15 @@ export function App() {
         <Modal title="分类与锁定" close={() => editOutline('')}>
           <p className="line-clamp-4 text-muted">{entry.original}</p>
           <label>
-            章节分类
+            {COPY.workspace.strategyLabel}
             <select
               value={entry.section}
-              onChange={(e) => modify([entry.blockId], { section: e.target.value as Section })}
+              onChange={(e) => modify([entry.blockId], { section: e.target.value as Strategy })}
             >
-              {sections.map((s) => (
-                <option key={s}>{s}</option>
+              {strategies.map((s) => (
+                <option key={s} value={s}>
+                  {COPY.strategy[s]}
+                </option>
               ))}
             </select>
           </label>

@@ -54,7 +54,7 @@ it('rejects dropped, changed, repeated and reordered placeholders and fabricated
 it('handles Markdown heading and multi-line equation as one block, protects references', () => {
   const doc = parseText('# 方法\n采用\n$$\nx^2\n$$\n## 参考文献\n[1] Smith', 'md')
   expect(doc.blocks).toHaveLength(5)
-  expect(doc.blocks[1].section).toBe('方法')
+  expect(doc.blocks[1].section).toBe('methodology')
   expect(mask(doc.blocks[2].original).masked).toBe('[[MATH_1]]')
   expect(doc.blocks[4].locked).toBe(true)
 })

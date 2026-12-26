@@ -14,13 +14,13 @@ import {
   CornerDownLeft,
 } from 'lucide-react'
 import { COPY } from '../config/copy'
-import { sections, chosen, type Block, type Section } from '../core/types'
+import { strategies, chosen, type Block, type Strategy } from '../core/types'
 import { changes } from '../core/diff'
 import { mask } from '../core/mask'
 import { buildLeftSegments } from '../core/mask/segments'
 import { measure } from '../core/length-guard'
 import type { RunAction } from '../core/samples'
-import { modify, addVersion, addProtectedTerm, useDesk, errorMessage } from '../store'
+import { setHeading, modify, addVersion, addProtectedTerm, useDesk, errorMessage } from '../store'
 import { Button } from './ui/button'
 import { Modal } from './ui/dialog'
 
@@ -213,17 +213,43 @@ export function Paragraph({
         <header>
           <span className="idx">{String(n).padStart(2, '0')}</span>
           <label className="category">
-            {b.section}
+            {COPY.strategy[b.section]}
             <ChevronDown />
             <select
               aria-label={'段落 ' + n + ' 分类'}
               disabled={frozen || !!b.style.readonlyReason}
               value={b.section}
-              onChange={(e) => modify([id], { section: e.target.value as Section })}
+              onChange={(e) => modify([id], { section: e.target.value as Strategy })}
             >
-              {sections.map((t) => (
-                <option key={t}>{t}</option>
+              {strategies.map((t) => (
+                <option key={t} value={t}>
+                  {COPY.strategy[t]}
+                </option>
               ))}
+            </select>
+          </label>
+          <label className="category">
+            {b.headingLevel ? COPY.workspace.headingLevels[b.headingLevel] : COPY.workspace.setHeading}
+            <ChevronDown />
+            <select
+              className="heading-select"
+              aria-label={COPY.workspace.headingMenu + ' ' + n}
+              disabled={frozen || editing || !!b.style.readonlyReason}
+              value={b.headingLevel ?? ''}
+              onChange={(e) =>
+                setHeading(id, e.target.value === '1' ? 1 : e.target.value === '2' ? 2 : undefined)
+              }
+            >
+              <option value="" disabled={!b.isHeading}>
+                {b.isHeading ? COPY.workspace.removeHeading : COPY.workspace.setHeading}
+              </option>
+              <option value="1">{COPY.workspace.setHeading1}</option>
+              <option value="2">{COPY.workspace.setHeading2}</option>
+              {b.headingLevel === 3 && (
+                <option value="3" disabled>
+                  {COPY.workspace.headingLevels[3]}
+                </option>
+              )}
             </select>
           </label>
           <Button

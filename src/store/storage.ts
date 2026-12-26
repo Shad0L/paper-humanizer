@@ -1,3 +1,5 @@
+import { strategyFor } from '../core/types'
+import { localStructure } from '../core/parser'
 import type Dexie from 'dexie'
 import type { DocumentAST, RewriteTask, Settings } from '../core/types'
 
@@ -292,4 +294,28 @@ export function readLegacyFallback(): { doc?: DocumentAST; settings?: Settings }
     // Ignore storage errors.
   }
   return {}
+}
+
+// Only derive missing metadata. Explicit false survives reload even if the source was a Word heading.
+export function normalizeDocument(doc: DocumentAST): DocumentAST {
+  if (
+    doc.blocks.every(
+      (b) =>
+        typeof b.isHeading === 'boolean' &&
+        (!b.isHeading || b.headingLevel) &&
+        strategyFor(b.section) === b.section,
+    )
+  )
+    return doc
+  const rows = doc.blocks.map((b) => ({ ...b, style: b.style ?? {} }))
+  const inferred = localStructure(rows)
+  return {
+    ...doc,
+    blocks: rows.map((b, i) => {
+      const local = inferred[i]
+      const isHeading = b.isHeading ?? !!(b.headingLevel ?? local.headingLevel)
+      const headingLevel = isHeading ? (b.headingLevel ?? local.headingLevel ?? 1) : undefined
+      return { ...b, isHeading, headingLevel, section: strategyFor(b.section ?? local.section) }
+    }),
+  }
 }
