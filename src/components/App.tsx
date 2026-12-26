@@ -62,7 +62,9 @@ import { SettingsPanel } from './Settings'
 import { Paragraph, type DirtyEditHandle, type Run } from './Paragraph'
 import { CompareView } from './CompareView'
 import { ThemeToggle } from './ThemeToggle'
+import { MobileMoreMenu } from './MobileMoreMenu'
 import { Button } from './ui/button'
+import { MEDIA_QUERIES, useMediaQuery } from '../lib/viewport'
 import { useShallow } from 'zustand/react/shallow'
 
 type Panel = 'export' | 'import' | 'library' | 'settings' | 'rules' | 'about' | ''
@@ -108,6 +110,8 @@ export function App() {
   const [panel, open] = useState<Panel>('')
   const [diff, toggle] = useState(true)
   const [mobile, show] = useState(false)
+  const isMobile = useMediaQuery(MEDIA_QUERIES.mobile)
+  const isCompactOutline = useMediaQuery(MEDIA_QUERIES.compactOutline)
   const [outlineCollapsed, setOutlineCollapsed] = useState(readOutlineCollapsed)
   const [guideDismissed, setGuideDismissed] = useState(false)
   const [narrativeHintDismissed, setNarrativeHintDismissed] = useState(false)
@@ -199,6 +203,19 @@ export function App() {
       setView('workbench')
     }
   }, [doc.id])
+
+  useEffect(() => {
+    if (!isCompactOutline) show(false)
+  }, [isCompactOutline])
+
+  useEffect(() => {
+    if (!mobile) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') show(false)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [mobile])
 
   useEffect(() => {
     if (notice) {
@@ -410,7 +427,14 @@ export function App() {
     <div className="app">
       <header className="top">
         {view === 'workbench' && (
-          <button className="mobile-menu" title="文档大纲" onClick={() => show(!mobile)}>
+          <button
+            type="button"
+            className="mobile-menu"
+            title={COPY.mobile.openOutlineAria}
+            aria-label={COPY.mobile.openOutlineAria}
+            aria-expanded={mobile}
+            onClick={() => show(!mobile)}
+          >
             <PanelLeft />
           </button>
         )}
@@ -422,7 +446,7 @@ export function App() {
           onClick={handleLogoClick}
         >
           <img src={import.meta.env.BASE_URL + 'mark.svg'} alt="" />
-          Paper Humanizer
+          <span className="brand-name">Paper Humanizer</span>
         </button>
         {view === 'workbench' && outlineCollapsed && (
           <Button
@@ -436,60 +460,88 @@ export function App() {
             <PanelLeftOpen />
           </Button>
         )}
-        <button className="document" onClick={() => open('library')} disabled={frozen}>
+        <button
+          className="document min-w-0 flex-1 md:flex-initial"
+          onClick={() => open('library')}
+          disabled={frozen}
+        >
           <FileText />
           <span className="truncate">{doc.name}</span>
           {sampleMode && <span className="sample-badge">{COPY.samples.exportPreviewBadge}</span>}
           <ChevronDown />
         </button>
-        <div className="head-actions">
-          <span className="saved">
-            <ShieldCheck />
-            {saved ? '已保存至本地' : '未保存'}
-          </span>
-          <Button
-            variant="ghost"
-            size="icon"
-            title="关于与帮助"
-            aria-label="关于与帮助"
-            onClick={() => open('about')}
-          >
-            <CircleHelp />
-          </Button>
-          <Button asChild variant="ghost" size="icon" title={COPY.links.docsTitle}>
-            <a href={EXTERNAL_LINKS.docs} target="_blank" rel="noopener noreferrer">
-              <BookOpen />
-            </a>
-          </Button>
-          <Button asChild variant="ghost" size="icon" title={COPY.links.githubTitle}>
-            <a href={EXTERNAL_LINKS.github} target="_blank" rel="noopener noreferrer">
-              <Github />
-            </a>
-          </Button>
-          <ThemeToggle />
-          <Button
-            variant="ghost"
-            size="icon"
-            title="设置中心"
-            onClick={() => open('settings')}
-            disabled={status === 'running' || status === 'classifying'}
-          >
-            <Settings />
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => open('import')}
-            disabled={frozen}
-            title="导入文档"
-          >
-            <Upload />
-            <span>导入</span>
-          </Button>
-          <Button onClick={() => open('export')} title="导出文档">
-            <Download />
-            <span>导出</span>
-          </Button>
-        </div>
+        {isMobile ? (
+          <div className="head-actions">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="mobile-header-icon"
+              title={COPY.mobile.settingsTitle}
+              aria-label={COPY.mobile.settingsTitle}
+              onClick={() => open('settings')}
+              disabled={status === 'running' || status === 'classifying'}
+            >
+              <Settings />
+            </Button>
+            <MobileMoreMenu
+              saved={saved}
+              showSavedStatus
+              importDisabled={frozen}
+              onImport={() => open('import')}
+              onExport={() => open('export')}
+              onAbout={() => open('about')}
+            />
+          </div>
+        ) : (
+          <div className="head-actions">
+            <span className="saved">
+              <ShieldCheck />
+              {saved ? '已保存至本地' : '未保存'}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon"
+              title="关于与帮助"
+              aria-label="关于与帮助"
+              onClick={() => open('about')}
+            >
+              <CircleHelp />
+            </Button>
+            <Button asChild variant="ghost" size="icon" title={COPY.links.docsTitle}>
+              <a href={EXTERNAL_LINKS.docs} target="_blank" rel="noopener noreferrer">
+                <BookOpen />
+              </a>
+            </Button>
+            <Button asChild variant="ghost" size="icon" title={COPY.links.githubTitle}>
+              <a href={EXTERNAL_LINKS.github} target="_blank" rel="noopener noreferrer">
+                <Github />
+              </a>
+            </Button>
+            <ThemeToggle />
+            <Button
+              variant="ghost"
+              size="icon"
+              title="设置中心"
+              onClick={() => open('settings')}
+              disabled={status === 'running' || status === 'classifying'}
+            >
+              <Settings />
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => open('import')}
+              disabled={frozen}
+              title="导入文档"
+            >
+              <Upload />
+              <span>导入</span>
+            </Button>
+            <Button onClick={() => open('export')} title="导出文档">
+              <Download />
+              <span>导出</span>
+            </Button>
+          </div>
+        )}
       </header>
 
       {view === 'compare' ? (
@@ -539,7 +591,7 @@ export function App() {
                   type="button"
                   size="icon"
                   variant="ghost"
-                  className="size-7!"
+                  className="size-7! max-md:size-10!"
                   title="关闭"
                   aria-label="关闭示例引导"
                   onClick={() => setGuideDismissed(true)}
@@ -550,8 +602,25 @@ export function App() {
             </div>
           )}
           <div className={'shell ' + (outlineCollapsed ? 'outline-collapsed' : '')}>
-            {mobile && <button className="shade" aria-label="关闭大纲" onClick={() => show(false)} />}
-            <aside className={mobile ? 'visible' : ''}>
+            {mobile && (
+              <button
+                type="button"
+                className="shade"
+                aria-label={COPY.mobile.closeOutlineAria}
+                onClick={() => show(false)}
+              />
+            )}
+            <aside
+              className={
+                (mobile ? 'visible ' : '') +
+                (isCompactOutline
+                  ? 'outline-drawer fixed inset-y-0 left-0 z-40 w-[min(300px,85vw)]'
+                  : '')
+              }
+              data-drawer={isCompactOutline ? 'true' : 'false'}
+              data-open={isCompactOutline ? (mobile ? 'true' : 'false') : 'true'}
+              aria-hidden={isCompactOutline && !mobile ? true : undefined}
+            >
               <div className="outline-heading">
                 <ListTree />
                 文档大纲
@@ -575,6 +644,16 @@ export function App() {
                   onClick={toggleOutlineCollapsed}
                 >
                   <PanelLeftClose />
+                </Button>
+                <Button
+                  className="outline-drawer-close"
+                  variant="ghost"
+                  size="icon"
+                  title={COPY.mobile.closeOutlineAria}
+                  aria-label={COPY.mobile.closeOutlineAria}
+                  onClick={() => show(false)}
+                >
+                  <X />
                 </Button>
               </div>
               <div className="selection">
@@ -614,7 +693,7 @@ export function App() {
                       type="button"
                       size="icon"
                       variant="ghost"
-                      className="size-6! ml-auto"
+                      className="ml-auto size-6! max-md:size-10!"
                       title={COPY.workspace.narrativeOutlineHintDismiss}
                       aria-label={COPY.workspace.narrativeOutlineHintDismiss}
                       onClick={() => setNarrativeHintDismissed(true)}
@@ -781,9 +860,20 @@ export function App() {
                   >
                     <Coins /> 预估 {fmt(total.tokens)} Token
                   </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={diff}
+                    className="diff-switch mobile-diff-switch ml-auto"
+                    onClick={() => toggle(!diff)}
+                  >
+                    {COPY.mobile.diffToggle}
+                    <span className={diff ? 'on' : ''} />
+                  </button>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="command-actions flex flex-wrap items-center gap-2">
                   <Button
+                    className="command-rules-btn"
                     variant="outline"
                     size="icon"
                     title="字数容差与保护词表"

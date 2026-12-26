@@ -12,8 +12,12 @@ import {
   PencilLine,
   WandSparkles,
   CornerDownLeft,
+  FileText,
+  Sparkles,
+  X,
 } from 'lucide-react'
 import { COPY } from '../config/copy'
+import { MEDIA_QUERIES, useMediaQuery } from '../lib/viewport'
 import { strategies, chosen, type Block, type Strategy } from '../core/types'
 import { changes } from '../core/diff'
 import { mask } from '../core/mask'
@@ -61,6 +65,7 @@ export function Paragraph({
   const [customTweak, setCustomTweak] = useState('')
   const tweakRef = useRef<HTMLDivElement>(null)
   const tweakInputRef = useRef<HTMLInputElement>(null)
+  const isSmallScreen = useMediaQuery(MEDIA_QUERIES.small)
 
   const [drawerTab, setDrawerTab] = useState<'' | 'history' | 'thought'>('')
   const [protectModal, setProtectModal] = useState(false)
@@ -210,6 +215,10 @@ export function Paragraph({
   return (
     <article className={'pair' + (highlighted ? ' block-jump-highlight' : '')} id={'block-' + id}>
       <section className="side left-side">
+        <div className="mobile-side-label">
+          <FileText className="size-3.5!" />
+          <span>{COPY.mobile.originalHeader}</span>
+        </div>
         <header>
           <span className="idx">{String(n).padStart(2, '0')}</span>
           <label className="category">
@@ -310,6 +319,10 @@ export function Paragraph({
       </section>
 
       <section className="side right-side">
+        <div className="mobile-side-label rewritten">
+          <Sparkles className="size-3.5!" />
+          <span>{COPY.mobile.rewrittenHeader}</span>
+        </div>
         <header>
           {candidate ? (
             <>
@@ -453,50 +466,83 @@ export function Paragraph({
               <ChevronDown className="size-3!" />
             </Button>
             {tweakOpen && (
-              <div className="tweak-popover" role="dialog" aria-label={COPY.paragraph.tweakTitle}>
-                <div className="tweak-grid">
-                  {QUICK_TWEAKS.map((action) => (
-                    <button
-                      key={action}
-                      type="button"
-                      className="tweak-chip"
-                      onClick={() => submitTweak(action)}
-                    >
-                      <WandSparkles className="size-3.5!" />
-                      {action}
-                    </button>
-                  ))}
-                </div>
-                <form
-                  className="tweak-form"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    submitTweak(customTweak)
-                  }}
-                >
-                  <input
-                    ref={tweakInputRef}
-                    value={customTweak}
-                    placeholder={COPY.paragraph.tweakPlaceholder}
-                    onChange={(e) => setCustomTweak(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
-                        e.stopPropagation()
-                        setTweakOpen(false)
-                      }
-                    }}
+              <>
+                {isSmallScreen && (
+                  <div
+                    className="tweak-backdrop"
+                    aria-hidden="true"
+                    onClick={() => setTweakOpen(false)}
                   />
-                  <Button
-                    type="submit"
-                    size="tiny"
-                    variant="secondary"
-                    disabled={!customTweak.trim()}
-                    title={COPY.paragraph.tweakSubmit}
+                )}
+                <div
+                  className={'tweak-popover' + (isSmallScreen ? ' tweak-sheet' : '')}
+                  data-tweak-layout={isSmallScreen ? 'sheet' : 'popover'}
+                  role="dialog"
+                  aria-label={COPY.paragraph.tweakTitle}
+                >
+                  {isSmallScreen && (
+                    <div className="tweak-sheet-header">
+                      <span className="text-sm font-semibold text-ink">
+                        {COPY.paragraph.tweakTitle}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-11"
+                        aria-label={COPY.mobile.closeTweakAria}
+                        onClick={() => setTweakOpen(false)}
+                      >
+                        <X />
+                      </Button>
+                    </div>
+                  )}
+                  <div className="tweak-grid">
+                    {QUICK_TWEAKS.map((action) => (
+                      <button
+                        key={action}
+                        type="button"
+                        className="tweak-chip"
+                        onClick={() => submitTweak(action)}
+                      >
+                        <WandSparkles className="size-3.5!" />
+                        {action}
+                      </button>
+                    ))}
+                  </div>
+                  <form
+                    className="tweak-form"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      submitTweak(customTweak)
+                    }}
                   >
-                    <CornerDownLeft className="size-3.5!" />
-                  </Button>
-                </form>
-              </div>
+                    <input
+                      ref={tweakInputRef}
+                      value={customTweak}
+                      placeholder={COPY.paragraph.tweakPlaceholder}
+                      onChange={(e) => setCustomTweak(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.stopPropagation()
+                          setTweakOpen(false)
+                        }
+                      }}
+                    />
+                    <Button
+                      type="submit"
+                      size="tiny"
+                      variant="secondary"
+                      className="tweak-submit-btn"
+                      disabled={!customTweak.trim()}
+                      title={COPY.paragraph.tweakSubmit}
+                      aria-label={COPY.paragraph.tweakSubmit}
+                    >
+                      <CornerDownLeft className="size-3.5!" />
+                    </Button>
+                  </form>
+                </div>
+              </>
             )}
           </div>
 

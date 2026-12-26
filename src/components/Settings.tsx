@@ -269,7 +269,7 @@ export function SettingsPanel({
       </div>
       {!tab ? (
         <fieldset disabled={busy} className="space-y-3">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {(['rewrite', 'structure'] as const).map((r) => (
               <Button
                 key={r}
@@ -314,11 +314,13 @@ export function SettingsPanel({
                     {COPY.settings.reuseSummaryTitle}
                   </div>
                   <p className="hint mt-1">{COPY.settings.reuseStructureHint}</p>
-                  <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted">
-                    <span>服务商：{presets[s.routes.rewrite.provider][0]}</span>
-                    <span>Model ID：{s.routes.rewrite.model || COPY.settings.unselectedModel}</span>
-                    <span className="truncate">Base URL：{s.routes.rewrite.baseUrl || '未填写'}</span>
-                    <span>
+                  <div className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-xs text-muted sm:grid-cols-2">
+                    <span className="min-w-0 truncate">服务商：{presets[s.routes.rewrite.provider][0]}</span>
+                    <span className="min-w-0 truncate">
+                      Model ID：{s.routes.rewrite.model || COPY.settings.unselectedModel}
+                    </span>
+                    <span className="min-w-0 truncate">Base URL：{s.routes.rewrite.baseUrl || '未填写'}</span>
+                    <span className="min-w-0 truncate">
                       推理：{EFFORT_LABELS[s.routes.rewrite.effort]} ·{' '}
                       {s.routes.rewrite.apiKey
                         ? COPY.settings.reuseSummaryHasKey
@@ -348,8 +350,9 @@ export function SettingsPanel({
               </label>
               <label>
                 API Key
-                <div className="relative">
+                <div className="relative mt-1.5">
                   <input
+                    className="mt-0! pr-11!"
                     type={visible ? 'text' : 'password'}
                     autoComplete="off"
                     value={c.apiKey}
@@ -357,7 +360,7 @@ export function SettingsPanel({
                     onChange={(e) => config({ apiKey: e.target.value.trim() })}
                   />
                   <Button
-                    className="absolute right-1 top-1"
+                    className="absolute right-1 top-1/2 -translate-y-1/2"
                     variant="ghost"
                     size="icon"
                     type="button"
@@ -368,15 +371,15 @@ export function SettingsPanel({
                   </Button>
                 </div>
               </label>
-              <div className="grid grid-cols-[2fr_1fr] gap-3">
-                <div>
-                  <div className="flex items-center justify-between gap-2 h-5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[2fr_1fr]">
+                <div className="min-w-0">
+                  <div className="flex min-h-5 items-center justify-between gap-2">
                     <span className="text-[13px] font-medium">Model ID</span>
                     <Button
                       type="button"
                       size="tiny"
                       variant="ghost"
-                      className="text-primary! h-5 px-1.5"
+                      className="h-5 shrink-0 px-1.5 text-primary!"
                       disabled={busy || !c.baseUrl.trim()}
                       onClick={loadModelsList}
                     >
@@ -428,7 +431,7 @@ export function SettingsPanel({
           {s.sessionOnlyApiKeys && <p className="hint">{COPY.settings.sessionOnlyKeysHint}</p>}
 
           <label>
-            <span className="flex items-center justify-between gap-2">
+            <span className="flex flex-wrap items-center justify-between gap-2">
               <span>全局 CORS Proxy URL（可选）</span>
               <a
                 className="ext-link"
@@ -671,7 +674,7 @@ export function SettingsPanel({
             <ExternalLink className="size-3!" />
           </a>
         </div>
-        <div className="flex gap-2">
+        <div className="ml-auto flex gap-2">
           <Button type="button" variant="ghost" onClick={close}>
             取消
           </Button>

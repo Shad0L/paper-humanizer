@@ -27,7 +27,9 @@ import {
 import { Files, importFile } from './Files'
 import { SettingsPanel } from './Settings'
 import { ThemeToggle } from './ThemeToggle'
+import { MobileMoreMenu } from './MobileMoreMenu'
 import { Button } from './ui/button'
+import { MEDIA_QUERIES, useMediaQuery } from '../lib/viewport'
 
 function PaperIcon() {
   return (
@@ -73,6 +75,7 @@ export function EmptyWorkspace({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [recentDocs, setRecentDocs] = useState<LibraryEntry[]>([])
+  const isMobile = useMediaQuery(MEDIA_QUERIES.mobile)
   const close = () => open('')
 
   useEffect(() => {
@@ -143,40 +146,57 @@ export function EmptyWorkspace({
       <header className="top">
         <div className="brand">
           <img src={import.meta.env.BASE_URL + 'mark.svg'} alt="" />
-          Paper Humanizer
+          <span className="truncate">Paper Humanizer</span>
         </div>
-        <div className="ml-auto flex items-center gap-1 sm:gap-2">
-          <Button asChild size="icon" variant="ghost" title={COPY.links.docsTitle}>
-            <a href={EXTERNAL_LINKS.docs} target="_blank" rel="noopener noreferrer">
-              <BookOpen />
-            </a>
-          </Button>
-          <Button asChild size="icon" variant="ghost" title={COPY.links.githubTitle}>
-            <a href={EXTERNAL_LINKS.github} target="_blank" rel="noopener noreferrer">
-              <Github />
-            </a>
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => open('library')}
-            title="本地文档"
-          >
-            <FolderOpen />
-            本地文档
-          </Button>
-          <ThemeToggle />
-          <Button
-            size="icon"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => open('settings')}
-            title="设置中心"
-          >
-            <Settings />
-          </Button>
-        </div>
+        {isMobile ? (
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <Button
+              size="icon"
+              variant="ghost"
+              className="mobile-header-icon"
+              disabled={busy}
+              onClick={() => open('settings')}
+              title={COPY.mobile.settingsTitle}
+              aria-label={COPY.mobile.settingsTitle}
+            >
+              <Settings />
+            </Button>
+            <MobileMoreMenu busy={busy} onLocalDocs={() => open('library')} />
+          </div>
+        ) : (
+          <div className="ml-auto flex items-center gap-1 sm:gap-2">
+            <Button asChild size="icon" variant="ghost" title={COPY.links.docsTitle}>
+              <a href={EXTERNAL_LINKS.docs} target="_blank" rel="noopener noreferrer">
+                <BookOpen />
+              </a>
+            </Button>
+            <Button asChild size="icon" variant="ghost" title={COPY.links.githubTitle}>
+              <a href={EXTERNAL_LINKS.github} target="_blank" rel="noopener noreferrer">
+                <Github />
+              </a>
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => open('library')}
+              title="本地文档"
+            >
+              <FolderOpen />
+              本地文档
+            </Button>
+            <ThemeToggle />
+            <Button
+              size="icon"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => open('settings')}
+              title="设置中心"
+            >
+              <Settings />
+            </Button>
+          </div>
+        )}
       </header>
       <main className="home-main">
         {activeDoc && activeDoc.id && onResumeActive && (

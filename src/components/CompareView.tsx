@@ -25,6 +25,7 @@ import {
 import { changes } from '../core/diff'
 import { buildLeftSegments } from '../core/mask/segments'
 import type { DocumentAST } from '../core/types'
+import { MEDIA_QUERIES, matchesMedia } from '../lib/viewport'
 import { Button } from './ui/button'
 
 const fmt = (v: number) => v.toLocaleString('en-US')
@@ -46,7 +47,9 @@ export function CompareView({
   onRevertBlock: (blockId: string) => void
   onOpenExport: () => void
 }) {
-  const [mode, setMode] = useState<CompareViewMode>('split')
+  const [mode, setMode] = useState<CompareViewMode>(() =>
+    matchesMedia(MEDIA_QUERIES.mobile) ? 'inline' : 'split',
+  )
   const [filter, setFilter] = useState<CompareFilter>('all')
   const [showDiff, setShowDiff] = useState(true)
 
@@ -165,7 +168,7 @@ export function CompareView({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="compare-stepper-actions flex flex-wrap items-center gap-2">
           <Button type="button" variant="outline" onClick={onBackToWorkbench}>
             <ArrowLeft />
             {COPY.compare.backToWorkbench}
@@ -304,7 +307,11 @@ export function CompareView({
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="对比段落筛选">
+          <div
+            className="compare-filter-pills flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="对比段落筛选"
+          >
             {filterOptions.map((opt) => (
               <button
                 key={opt.id}
@@ -499,7 +506,7 @@ export function CompareView({
 
         <footer className="compare-footer-cta">
           <p className="m-0 text-sm text-ink">{COPY.compare.footerHint}</p>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="compare-footer-actions flex flex-wrap items-center gap-2">
             <Button type="button" variant="outline" onClick={onBackToWorkbench}>
               <ArrowLeft />
               {COPY.compare.backToWorkbench}

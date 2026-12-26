@@ -126,7 +126,7 @@ export function Files({
               }
             >
               <Icon />
-              <span className="flex-1">
+              <span className="min-w-0 flex-1">
                 {name}
                 {sampleMode && ['track', 'docx'].includes(type) && (
                   <span className="sample-badge ml-2">{COPY.samples.exportPreviewBadge}</span>
@@ -243,10 +243,13 @@ export function Files({
             </div>
           ) : (
             list.map(({ doc: d, sizeBytes }) => (
-              <div className="flex gap-2 items-center" key={d.id}>
-                <button className="file-row grow" onClick={() => perform(() => load(d.id), true)}>
+              <div className="flex items-center gap-2" key={d.id}>
+                <button
+                  className="file-row min-w-0 grow"
+                  onClick={() => perform(() => load(d.id), true)}
+                >
                   <FileText />
-                  <span>
+                  <span className="min-w-0 flex-1">
                     {d.name}
                     <small>
                       {d.blocks.length} 段 · {COPY.files.sizePrefix} {formatBytes(sizeBytes)}
@@ -257,6 +260,7 @@ export function Files({
                 <Button
                   variant="ghost"
                   size="icon"
+                  className="shrink-0 max-md:size-11"
                   aria-label="删除文档"
                   onClick={async () => {
                     if (confirm('从此浏览器中删除该文档和全部版本？')) {
