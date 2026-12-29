@@ -2,10 +2,10 @@
 
 在浏览器里就能直接用的学术论文改写工作台——无需安装软件，论文只保存在你的本地浏览器，不上传第三方服务器；支持保留 Word 原排版并导出带审阅痕迹的修订版，改完可全篇对比确认后再导出。
 
-[[https://img.shields.io/badge/在线体验-立即打开-2563eb]](https://shad0l.github.io/paper-humanizer/)
-[[https://github.com/Shad0L/paper-humanizer/actions/workflows/ci.yml/badge.svg]](https://github.com/Shad0L/paper-humanizer/actions/workflows/ci.yml)
-[[https://img.shields.io/badge/License-MIT-16a34a.svg]](./LICENSE)
-[https://img.shields.io/badge/隐私保护-仅保存于本地浏览器-0f172a]
+[![在线体验](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C-%E7%AB%8B%E5%8D%B3%E6%89%93%E5%BC%80-2563eb)](https://shad0l.github.io/paper-humanizer/)
+[![CI](https://github.com/Shad0L/paper-humanizer/actions/workflows/ci.yml/badge.svg)](https://github.com/Shad0L/paper-humanizer/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-16a34a)](./LICENSE)
+![隐私保护](https://img.shields.io/badge/%E9%9A%90%E7%A7%81%E4%BF%9D%E6%8A%A4-%E4%BB%85%E4%BF%9D%E5%AD%98%E4%BA%8E%E6%9C%AC%E5%9C%B0%E6%B5%8F%E8%A7%88%E5%99%A8-0f172a)
 
 > **立即体验**：[https://shad0l.github.io/paper-humanizer/](https://shad0l.github.io/paper-humanizer/)（打开即用，内置中/英文测试论文，无需 API Key 也能先试跑）
 
