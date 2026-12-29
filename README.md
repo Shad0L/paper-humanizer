@@ -2,16 +2,15 @@
 
 在浏览器里就能直接用的学术论文改写工作台——无需安装软件，论文只保存在你的本地浏览器，不上传第三方服务器；支持保留 Word 原排版并导出带审阅痕迹的修订版，改完可全篇对比确认后再导出。
 
-[](https://shad0l.github.io/paper-humanizer/)
-[](https://github.com/Shad0L/paper-humanizer/actions/workflows/ci.yml)
-[License: MIT](https://www.google.com/search?q=.%2FLICENSE)
-
+[[https://img.shields.io/badge/在线体验-立即打开-2563eb]](https://shad0l.github.io/paper-humanizer/)
+[[https://github.com/Shad0L/paper-humanizer/actions/workflows/ci.yml/badge.svg]](https://github.com/Shad0L/paper-humanizer/actions/workflows/ci.yml)
+[[https://img.shields.io/badge/License-MIT-16a34a.svg]](./LICENSE)
+[https://img.shields.io/badge/隐私保护-仅保存于本地浏览器-0f172a]
 
 > **立即体验**：[https://shad0l.github.io/paper-humanizer/](https://shad0l.github.io/paper-humanizer/)（打开即用，内置中/英文测试论文，无需 API Key 也能先试跑）
 
 [为什么做这个工具](#为什么做这个工具) · [3 步开始使用](#3-步开始使用) · [推荐模型](#推荐模型) · [核心亮点](#核心亮点) · [常见问题](#常见问题) · [隐私与声明](#隐私声明学术规范免责声明与开源协议) · [开发者专区](#开发者与进阶配置)
 
-&lt;!-- TODO: 在此补充工作台对比界面截图 --&gt;
 
 ## 为什么做这个工具
 
@@ -34,14 +33,13 @@
 
 > **立场边界**：本工具反对整篇代写、捏造数据或伪造参考文献等任何形式的学术不端。工具可以帮你把自己的研究写得更自然，但不能替代研究本身。
 
-&lt;a id=&quot;快速开始quick-start&quot;&gt;&lt;/a&gt;
+<a id="快速开始quick-start"></a>
 
 ## 3 步开始使用
 
 1. **先用内置测试论文试跑**：打开网页即可在首页点击 **「试用中文测试论文」** / **「试用英文测试论文」**（或在 **「我的文档 → 示例/测试论文」** 随时切换），无需填写 API Key，就能直接体验章节识别、双栏对比、快捷微调和 Word 修订版导出。
 2. **导入自己的论文并配置模型**：点击 **「上传文档」** 导入 `.docx`、`.pdf`、`.md`、`.txt` 或直接 **「粘贴文本」**；打开右上角 **「设置中心 → 模型网关」**，选择服务商并填入 API Key，点击 **「获取模型」** 从列表中直接勾选模型即可（公共电脑建议勾选 **「仅本次会话保存 API Key」**）。
 3. **逐段改写 → 全篇对比 → 导出成稿**：先点击 **「先试跑 2 段」** 看效果，满意后再点 **「开始全篇」**；改完点击 **「下一步：全篇对比」**，核对全篇字数变化、保护项完整度和双栏/内联修订预览，确认无误后直接导出 **「Word 原格式」** 或 **「Word 修订版」**。
-
 ## 推荐模型
 
 应用内无需手敲模型名，填完 API Key 点 **「获取模型」** 即可直接勾选；以下四家均支持**浏览器直接连接（无需配置代理）**。
@@ -58,14 +56,13 @@
 - 写中文论文、追求省钱 → **DeepSeek**（`deepseek-flash`）；
 - 写英文 SCI、追求地道学术表达 → **Anthropic**（`Claude Sonnet 5.6`）或 **OpenAI**（`gpt-6.2-sol`）；
 - 论文很长、想快速跑一遍 → **Google**（`gemini-helium`）。
-
 ## 核心亮点
 
 1. **保留 Word 原排版，支持导出修订版**：直接导入 `.docx`，改完导出可保留原有字体、样式和公式，也能导出带审阅痕迹的「Word 修订版」，在 Word 里逐条接受或拒绝修改。
 2. **引用、公式、数据自动锁定防误改**：自动保护文献编号、数学公式、统计数值、图表编号及自定义专业术语，改写前自动锁定，人工编辑和导出前强制校验不丢不错。
 3. **字数精准控制**：支持自定义字数浮动范围（默认 `±5%`，可调 `±3%`–`±15%`），单段超限时自动尝试压缩或扩写，并用绿 / 黄 / 红标签直观提示需要复核的段落。
 4. **逐段精修 + 全篇对比复核**：支持双栏差异高亮、点击直接行内修改、4 种快捷微调（打散长句 / 精准压缩 / 精准扩写 / 更自然）以及深浅色主题跟随系统；改完可在「全篇对比」页通读检查、一键恢复任意段落原文后再导出。
-5. **本地保存与模型调用**。文档、版本与设置保存在当前浏览器。配置模型和 API Key 后，导入时默认发送一次文档骨架，可在「设置中心 → 模型网关 → 结构识别模型」关闭。
+5. **完全本地运行，保护论文隐私**：无后端服务器与账号体系，论文、历史版本与设置只保存在当前浏览器本地，只有主动点击改写时才把对应段落发给你自己选的模型服务商。
 
 | 常见困扰 | 直接贴给普通 AI 聊天窗口 | Paper Humanizer |
 | --- | --- | --- |
@@ -74,7 +71,6 @@
 | **字数控制** | 经常越改越长或漏掉内容，难以贴合原篇幅 | 默认 `±5%` 字数控制，超限自动纠偏并用颜色标出 |
 | **审阅效率** | 标题和参考文献容易被误改，难对比多版修改 | 自动跳过标题与参考文献，支持双栏高亮、多版本和全篇对比 |
 | **隐私安全** | 需要注册第三方平台账号，对话留存在云端 | 无需登录，文件只存本地浏览器，直连你自己的模型接口 |
-
 ## 常见问题
 
 **Q：为什么导出弹窗里「Word 原格式」和「Word 修订版」是灰色的？**  
@@ -91,36 +87,33 @@
 
 **Q：需要自己写复杂的提示词吗？**  
 不需要。系统已内置「中文知网/维普 AIGC 深度降率」「英文 SCI / Turnitin 学术自然化」「保守学术润色模式」三套预设，开箱即用。如果想微调风格，提示词里的变量也全部采用中文自然语言（如 `{{原文字数}}`、`{{禁用词表}}`），不懂代码也能点选修改并实时预览效果。
-
 ## 隐私声明、学术规范免责声明与开源协议
 
 ### 隐私与数据说明
 
-- 论文原文、改写历史、导入的 `.docx` 文件及设置保存在当前浏览器，清理浏览器数据会移除本地记录，请及时导出备份。
-- 结构识别模型配置完整并有 API Key 时，每次导入新文档默认向所选模型发送一次段落序号、排版线索和每段前 50 字预览。短段可能完整出现在预览里，封面可能包含个人信息。可在导入前关闭「设置中心 → 模型网关 → 结构识别模型 → 导入后自动智能识别」。重开本地文档不会自动发送。
-- 手动「智能识别」发送相同的骨架。「获取模型」「测试连接」及改写、微调也会向配置的服务商发出请求。改写时会发送相关段落和上下文，使用前请确认所在机构及模型服务商的数据政策。
+- **本地保存**：论文原文、改写历史、导入的 `.docx` 文件及设置仅保存在你当前使用的浏览器本地，不会上传到项目作者或任何第三方后端服务器。清理浏览器数据会移除本地记录，请及时导出备份。
+- **网络发送范围**：仅在你主动点击「获取模型」「测试连接」「智能识别」或发起段落改写/微调时，浏览器才会把对应请求发送给你自己选定的模型服务商。受保护的引用、公式、数值会被占位替换，但其余正文段落仍会发往所选模型服务商，使用前请确认所在机构及模型服务商的数据政策。
 - **密钥安全建议**：在公共电脑上使用时，请勾选「仅本次会话保存 API Key」；日常使用也建议为本工具创建独立的低额度 API Key。
 
 ### 学术规范免责声明
 
-`Paper Humanizer` 是一款面向原创研究者的**学术语言表达优化与逐段审阅辅助工具**，旨在帮助作者改进句式自然度、减少模板化表达，并尽量避免改写误伤学术事实。本工具**不预测、也不保证**任何第三方查重系统或 AIGC 检测平台的具体分数或通过率。我们鼓励诚实研究与透明的 AI 使用披露，反对任何形式的代写与学术造假；作者应对最终稿件的学术真实性、引用合规性与原创性承担全部责任，并遵守所在机构及目标期刊的相关规范。
+`Paper Humanizer` 是一款面向研究者的**学术语言表达优化与逐段审阅辅助工具**，旨在帮助作者改进句式自然度、减少模板化表达，并尽量避免改写误伤学术事实。本工具**不预测、也不保证**任何第三方查重系统或 AIGC 检测平台的具体分数或通过率。作者应对最终稿件的学术真实性、引用合规性与原创性承担全部责任，请严格遵守所在高校、导师团队、目标期刊及学术机构关于辅助写作工具的使用与披露规定。
 
 ### 开源协议
 
-本项目基于 [MIT License](https://www.google.com/search?q=.%2FLICENSE) 开源。
-
+本项目基于 [MIT License](./LICENSE) 开源。
 ## 开发者与进阶配置
 
 以下内容面向希望自建部署、配置自定义兼容接口/代理或参与贡献的开发者，普通用户无需阅读。
 
-&lt;details&gt;
-&lt;summary&gt;&lt;strong&gt;自建部署与本地开发（GitHub Pages / Node.js / pnpm）&lt;/strong&gt;&lt;/summary&gt;
+<details>
+<summary><strong>自建部署与本地开发（GitHub Pages / Node.js / pnpm）</strong></summary>
 
 ### Fork 并一键部署到自己的 GitHub Pages
 
 1. Fork [`Shad0L/paper-humanizer`](https://github.com/Shad0L/paper-humanizer) 到个人 GitHub 账号。
 2. 在仓库进入 **Settings → Pages → Build and deployment → Source**，选择 **GitHub Actions**。
-3. 若仓库名称不是 `paper-humanizer`，请编辑 [.github/workflows/deploy-pages.yml](https://www.google.com/search?q=.%2F.github%2Fworkflows%2Fdeploy-pages.yml) 中的 `VITE_BASE` 环境变量为 `/<你的仓库名>/`（保留首尾斜杠）。
+3. 若仓库名称不是 `paper-humanizer`，请编辑 [`.github/workflows/deploy-pages.yml`](./.github/workflows/deploy-pages.yml) 中的 `VITE_BASE` 环境变量为 `/<你的仓库名>/`（保留首尾斜杠）。
 4. 推送代码到 `main` 分支（或在 **Actions** 页面手动触发 `Publish GitHub Pages`），构建完成后即可通过个人 Pages 域名访问。全程无需在 GitHub Secrets 中配置任何模型 API Key。
 
 ### 本地克隆与运行
@@ -128,7 +121,7 @@
 环境要求：Node.js 24+、pnpm（项目锁定 `11.25.0`）。
 
 ```bash
-git clone https://github.com/Shad0L/paper-humanizer.git
+git clone [https://github.com/Shad0L/paper-humanizer.git](https://github.com/Shad0L/paper-humanizer.git)
 cd paper-humanizer
 pnpm install
 pnpm dev
@@ -144,10 +137,10 @@ pnpm build      # 执行类型检查并构建生产包至 dist/
 pnpm preview    # 本地预览 dist/ 生产构建结果
 ```
 
-&lt;/details&gt;
+</details>
 
-&lt;details&gt;
-&lt;summary&gt;&lt;strong&gt;技术栈、处理流程与进阶代理（CORS / 自定义 OpenAI 兼容接口）&lt;/strong&gt;&lt;/summary&gt;
+<details>
+<summary><strong>技术栈、处理流程与进阶代理（CORS / 自定义 OpenAI 兼容接口）</strong></summary>
 
 ### 技术栈
 
@@ -155,12 +148,12 @@ pnpm preview    # 本地预览 dist/ 生产构建结果
 - **界面与样式**：Tailwind CSS v4、Radix UI Dialog、Lucide React
 - **状态与本地存储**：Zustand、Dexie.js（IndexedDB `paper-humanizer-db`；会话级密钥模式写入 `sessionStorage`）
 - **文档与差异处理**：JSZip（OOXML 解析与无损回写、原生 `<w:ins>` / `<w:del>` 修订生成）、`pdfjs-dist`（PDF 文本层提取）、`diff-match-patch`（字符级 Diff 与修订映射）
-- **测试与 CI/CD**：Vitest、ESLint、Prettier、GitHub Actions（更多细节见 [ARCHITECTURE.md](https://www.google.com/search?q=.%2FARCHITECTURE.md)）
+- **测试与 CI/CD**：Vitest、ESLint、Prettier、GitHub Actions（更多细节见 [ARCHITECTURE.md](./ARCHITECTURE.md)）
 
 ### 6 阶段处理流水线
 
 1. **文档解析（Parse）**：本地解析 `.docx` / `.pdf` / `.md` / `.txt` 构建统一 `DocumentAST`，保留源段落索引与样式信息，并将 `.docx` 原包单独写入 IndexedDB。
-2. **结构识别与锁定（Classify & Lock）**。本地解析器按样式、字号、加粗、对齐、段前距和编号识别标题。大纲按原文层级排列。章节徽章可修改本章及子章未锁定段落的改写策略，锁图标切换正文锁定。段落卡片可设为一级或二级标题，也可取消标题。
+2. **结构识别与锁定（Classify & Lock）**：先由本地规则划分大纲并默认锁定标题、图注、关键词、参考文献及复杂只读域，可选调用结构模型批量细化分类，并支持逐段/整章修正。
 3. **保护区掩码（Mask）**：按优先级提取公式（LaTeX / Word OMML）、引用、统计数值、图表编号及自定义保护词表，替换为有序 `[[TYPE_N]]` 占位符。
 4. **分章节流式改写（Rewrite）**：按章节策略组合预设模板与指令，经统一协议网关并发调度至所选模型（OpenAI Chat Completions / Gemini SSE / Anthropic Messages），提取 `<rewritten>...</rewritten>` 正文并与思考通道物理隔离。
 5. **校验与字数护栏修复（Validate & Guard）**：还原前强校验占位符数量、字面与顺序；剥离占位符后按中英混合口径核对字数偏差，超限时自动触发一次靶向扩写或压缩修复。
@@ -176,26 +169,26 @@ pnpm preview    # 本地预览 dist/ 生产构建结果
 
 ### 解决跨域拦截：3 步部署免费 Cloudflare Worker 透明代理
 
-仓库内置极简代理脚本 [worker/cors-proxy.js](https://www.google.com/search?q=.%2Fworker%2Fcors-proxy.js)：仅对白名单 HTTPS 域名执行 `GET / POST` 透传并保留 SSE 流式响应，**不包含任何存储写入（KV/D1）或日志打印代码**。
+仓库内置极简代理脚本 [`worker/cors-proxy.js`](./worker/cors-proxy.js)：仅对白名单 HTTPS 域名执行 `GET / POST` 透传并保留 SSE 流式响应，**不包含任何存储写入（KV/D1）或日志打印代码**。
 
-1. **创建并部署 Worker**：登录 [Cloudflare Dashboard](https://dash.cloudflare.com/) → **Workers & Pages → Create → Create Worker** → **Edit code**，粘贴 [worker/cors-proxy.js](https://www.google.com/search?q=.%2Fworker%2Fcors-proxy.js) 的全部代码并点击 **Deploy**（如需转发自用中转域名，请在脚本顶部 `hosts` 白名单中手动添加对应主机名）。
+1. **创建并部署 Worker**：登录 [Cloudflare Dashboard](https://dash.cloudflare.com/) → **Workers & Pages → Create → Create Worker** → **Edit code**，粘贴 [`worker/cors-proxy.js`](./worker/cors-proxy.js) 的全部代码并点击 **Deploy**（如需转发自用中转域名，请在脚本顶部 `hosts` 白名单中手动添加对应主机名）。
 2. **配置允许来源与关闭日志**：如使用个人 Fork 或自定义域名访问，请在 Worker 的 **Settings → Variables and Secrets** 中新增变量 `ALLOWED_ORIGIN`，值设为你的前端 Origin（例如 `https://<your-username>.github.io`，**不含路径和末尾斜杠**；默认值已匹配 `https://shad0l.github.io`）。同时建议保持 Cloudflare Worker 的 Observability / 请求日志关闭。
 3. **在设置中心填入代理地址**：将 `https://<your-worker>.workers.dev` 根地址（不要拼接 `/v1`）粘贴到「设置中心 → 模型网关 → 全局 CORS Proxy URL（可选）」并保存；留空该项即可恢复浏览器直连。
 
 > **安全提醒**：代理服务器在转发时会接触你的 API Key 与请求正文，**切勿填写来源不明的第三方公共代理地址**，务必仅使用你自己部署且可控的代理；同源策略下共享域名（如 `*.github.io`）的其他页面理论上也可访问同源存储，对安全性要求较高时建议部署到独立子域名。
 
-&lt;/details&gt;
+</details>
 
-&lt;details&gt;
-&lt;summary&gt;&lt;strong&gt;贡献指南与自定义提示词预设结构&lt;/strong&gt;&lt;/summary&gt;
+<details>
+<summary><strong>贡献指南与自定义提示词预设结构</strong></summary>
 
-欢迎通过 Pull Request 向 [src/prompts/](https://www.google.com/search?q=.%2Fsrc%2Fprompts%2F) 贡献面向特定学科与语体的提示词预设包（如计算机、临床医学、法学、经管实证、英文 SCI 细分子领域模板等）。
+欢迎通过 Pull Request 向 [`src/prompts/`](./src/prompts/) 贡献面向特定学科与语体的提示词预设包（如计算机、临床医学、法学、经管实证、英文 SCI 细分子领域模板等）。
 
 ### 预设包结构说明
 
-- 类型定义：[src/prompts/types.ts](https://www.google.com/search?q=.%2Fsrc%2Fprompts%2Ftypes.ts)（`PromptProfile`）
-- 内置预设：[src/prompts/profiles.ts](https://www.google.com/search?q=.%2Fsrc%2Fprompts%2Fprofiles.ts)
-- 模板变量与渲染：[src/prompts/variables.ts](https://www.google.com/search?q=.%2Fsrc%2Fprompts%2Fvariables.ts)、[src/prompts/renderer.ts](https://www.google.com/search?q=.%2Fsrc%2Fprompts%2Frenderer.ts)
+- 类型定义：[`src/prompts/types.ts`](./src/prompts/types.ts)（`PromptProfile`）
+- 内置预设：[`src/prompts/profiles.ts`](./src/prompts/profiles.ts)
+- 模板变量与渲染：[`src/prompts/variables.ts`](./src/prompts/variables.ts)、[`src/prompts/renderer.ts`](./src/prompts/renderer.ts)
 
 新增预设需完整提供：
 
@@ -219,4 +212,4 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 3. 请勿在 PR 中提交真实未发表论文、私有 API Key 或受版权保护的全文样本；测试请使用脱敏合成片段。
 4. 在 PR 描述中简要说明适用学科、禁用词/改写策略设计及验证过的模型效果。
 
-&lt;/details&gt;
+</details>
